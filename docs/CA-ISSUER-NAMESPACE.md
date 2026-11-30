@@ -67,7 +67,7 @@ The steps:
   and, in each terminal you use for this guide, run
   `PATH="$(brew --prefix openssl@3)/bin:$PATH"`;
 - for step 8 only: [cmctl](https://cert-manager.io/docs/reference/cmctl/#installation), the
-  cert-manager command line;
+  cert-manager command line, and [jq](PREREQS.md);
 - the DNS zone of the namespace's apps (in this guide `apps.example.com`): only names under it get
   a certificate clients accept;
 - your organization's root CA, or step 2 to make one: its key for steps 3 and 8, its certificate
@@ -470,30 +470,60 @@ fi
   printed `the Secret … holds the intermediate CA of …` for that folder, it is done (it deleted the
   key): go on with the next block.
 - `FAILED: … was not replaced`: read the error above it (`Forbidden`, `Unauthorized`: as in
-  step 4). The Issuer still signs with the old intermediate CA.
+  step 4). The Issuer still signs with the old intermediate CA: do not run the next block until this
+  block prints `the Secret … holds the intermediate CA of …`.
 
-Then run this, so that every certificate of the namespace is signed again, now by the new
-intermediate CA: it asks cert-manager to renew each Certificate in the namespace. It changes each
-Certificate's Secret. Then run step 5 again.
+Then run this, so that the certificates this Issuer signed are signed again, now by the new
+intermediate CA: it asks cert-manager to renew each Certificate of the namespace that uses the Issuer
+`ISSUER_NAME`, and leaves Certificates of other issuers alone. It changes those Certificates'
+Secrets. Then run step 5 again. Set `ISSUER_NAME` as in step 4.
 
-**Linux, macOS, WSL (bash or zsh):**
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
 
 ```sh
 VSPHERE_NAMESPACE="my-namespace"
+ISSUER_NAME="namespace-ca"
 SUPERVISOR_CONTEXT="supervisor"
 SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
 
-cmctl renew --kubeconfig "$SUPERVISOR_KUBECONFIG" --namespace "$VSPHERE_NAMESPACE" --all
+if ! command -v jq >/dev/null 2>&1; then
+  echo "MISSING: jq (PREREQS.md)"
+elif ! command -v cmctl >/dev/null 2>&1; then
+  echo "MISSING: cmctl (this guide's Prerequisites)"
+elif ! LIST="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get certificates.cert-manager.io -o json)"; then
+  echo "FAILED: could not list the Certificates of $VSPHERE_NAMESPACE; nothing was renewed"
+elif ! NAMES="$(printf '%s\n' "$LIST" | jq -r --arg issuer "$ISSUER_NAME" '.items[] | select(.spec.issuerRef.name == $issuer and (.spec.issuerRef.kind // "Issuer") == "Issuer" and (.spec.issuerRef.group // "cert-manager.io") == "cert-manager.io") | .metadata.name')"; then
+  echo "FAILED: could not read the Certificates of $VSPHERE_NAMESPACE; nothing was renewed"
+elif [ -z "$NAMES" ]; then
+  echo "no Certificate in $VSPHERE_NAMESPACE uses the Issuer $ISSUER_NAME"
+else
+  printf '%s\n' "$NAMES" | while IFS= read -r N; do
+    cmctl renew --kubeconfig "$SUPERVISOR_KUBECONFIG" --namespace "$VSPHERE_NAMESPACE" "$N" </dev/null || echo "FAILED: the Certificate $N was not renewed (read the error above)"
+  done
+fi
 ```
 
-**Expect:** one line for each Certificate of the namespace, for example
-`Manually triggered issuance of Certificate my-namespace/my-app`. Run step 5 again: it checks with the new intermediate CA.
+</details>
+
+**Expect:** one line for each Certificate that uses the Issuer, for example
+`Manually triggered issuance of Certificate my-namespace/my-app`, and none for Certificates of other
+issuers. Run step 5 again: it checks with the new intermediate CA.
 
 **If not:**
-- a `not found` line for `cmctl`: install it
-  ([cmctl installation](https://cert-manager.io/docs/reference/cmctl/#installation)).
-- `Forbidden`: your user may not renew Certificates in this namespace; ask a vCenter administrator
-  for the **Namespaces Edit** role ([NAMESPACE.md step 4](NAMESPACE.md#4-give-users-a-role)).
+- `MISSING: jq` or `MISSING: cmctl`: install it ([jq](PREREQS.md),
+  [cmctl installation](https://cert-manager.io/docs/reference/cmctl/#installation)), then run the
+  block again.
+- `no Certificate in … uses the Issuer …`: check `ISSUER_NAME` (step 4's name); with the right
+  name, there is nothing to renew.
+- `FAILED: could not list …`, `FAILED: could not read …` or `FAILED: the Certificate … was not
+  renewed`: read the error above it.
+  - `Unauthorized`: run [Renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login),
+    then run the block again.
+  - `Forbidden`: your user may not read or renew Certificates in this namespace; ask a vCenter
+    administrator for the **Namespaces Edit** role
+    ([NAMESPACE.md step 4](NAMESPACE.md#4-give-users-a-role)).
+  - `NotFound`: that Certificate was deleted meanwhile; run the block again.
 
 ## References
 
