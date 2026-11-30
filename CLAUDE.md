@@ -225,6 +225,11 @@ blocks; there is nothing to build.
   SSO password (one attempt per run: mind the lock-out). On Windows it logs in the user `vks`, while
   `make walkbox-run-ps` runs blocks as `guide`: add `WALKBOX_USER=guide`, or run SUPERVISOR-LOGIN.md's
   password line and Renew block as one composed file with `SECRET=sso` (MEASURED 2026-11-15).
+  `make walkbox-login WALKBOX_OS=windows` logs in the WINDOWS user; root in WSL needs a typed `WALKBOX_WSL=Ubuntu-24.04`
+  (MEASURED 2026-11-30: without it the WSL kubeconfig stayed expired). `make walkbox-run-sh SECRET=test-user` refuses a WSL
+  run (no secret gate on the WSL hop yet), so a WSL run is an administrator run and is recorded as one. A composed
+  BLOCK_FILE carries one `sha8` per fence, each over that fence's own lines without the trailing newline (the runner
+  refuses otherwise, MEASURED 2026-11-30).
 - A block that reads a password (`IFS= read -rs`, `Read-Host -AsSecureString`) is run for real with the
   lab's SECRET kinds (nexus-push, gitea-admin, octopus-api-key, sso): put the value with `make
   guide-secret-put KIND=<kind>` (stdin, never argv), then `make walkbox-run-sh|walkbox-run-ps
