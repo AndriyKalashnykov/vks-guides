@@ -5,6 +5,8 @@ CI/CD](GITOPS-CICD.md)); observability needs monitoring and Helm.
 
 | guide | what it is |
 |---|---|
+| [Certificates for your apps: choose an option](CERTIFICATES.md) | which of three ways gives your apps a certificate their users trust: your organization's ACME CA, the CA Cluster Issuer service, or a CA in one vSphere Namespace (the first two have no guide yet) |
+| [Sign certificates with your own CA in one vSphere Namespace](CA-ISSUER-NAMESPACE.md) | an intermediate CA of your own in one vSphere Namespace, and certificates from it for the apps that run there (not in a VKS cluster) |
 | [Headlamp: a web console for a VKS cluster](HEADLAMP.md) | Broadcom's Headlamp add-on, logging in with your own SSO token, optional accounts with the least rights and tokens for them, optional access by name through Contour, and the Prometheus and Kubescape plugins |
 | [Monitor a VKS cluster](MONITORING.md) | Prometheus, Alertmanager and Grafana in a VKS cluster, from the upstream kube-prometheus-stack chart, with Helm or ArgoCD |
 | [Send a VKS cluster's logs to VCF Operations](LOGGING.md) | Broadcom's Fluent Bit add-on, sending the cluster's logs over HTTPS to Log Management in VCF Operations |
