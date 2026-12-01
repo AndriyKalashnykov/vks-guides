@@ -950,8 +950,10 @@ Start-Sleep 20; kubectl --kubeconfig $SERVICE_ACCOUNT_KUBECONFIG get namespaces
   [get it again](SUPERVISOR-LOGIN.md#get-the-vks-clusters-kubeconfig) and run the block again.
 - The last command lists namespaces: wait a minute and run it again; if it still does, check that
   `SERVICE_ACCOUNT_NAME` and `SA_NAMESPACE` are what step 1 used.
-- `no such file or directory` on the last line: your copy is gone or has another name; the deletes
-  above did the work.
+- `no such file or directory` on the last line (Windows: `cannot find the file specified`): your copy is gone
+  or has another name. With a `deleted` line above, the deletes did the work. With none, an earlier run did it, or
+  a value at the top of the block is not what step 1 used and the access is still there: set them to step 1's
+  values and run the block again.
 
 ## A personal certificate
 
