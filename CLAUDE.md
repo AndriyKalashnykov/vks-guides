@@ -7,7 +7,7 @@ table in docs/TESTED.md (owner, 2026-11-10: one page holds every guide's cells; 
 in its group page's guide table and one in its group's table in TESTED.md). docs/GLOSSARY.md is the one
 word list: a guide links it and keeps no glossary table of its own (ADMIN-GRANT-ACCESS.md's `## Glossary`
 and KUBECONFIG.md's `### The words used here` are one-line pointers kept for old links). The guides in docs/: PREREQS.md, KUBECTL.md, VCF.md, SUPERVISOR-LOGIN.md, USER-LOGIN.md, USER-LCI.md, USER-KUBECONFIG.md, USER-IDP-LOGIN.md, ADMIN-GRANT-ACCESS.md, ADMIN-GRANT-ACCESS-IDP.md, KUBECONFIG.md, KEYCLOAK.md, KEYCLOAK-VKS.md, NAMESPACE.md, CLUSTER.md, HARBOR.md, IMAGE.md, IMAGE-DOCKER.md, ARGOCD.md, NEXUS.md,
-GITEA.md, TEKTON.md, GITLAB.md, CICD.md, OCTOPUS.md, CD-OCTOPUS.md, ADDONS.md, HEADLAMP.md, HELM.md, MONITORING.md, LOGGING.md, OBSERVABILITY.md, CA-ISSUER-NAMESPACE.md (screenshots in
+GITEA.md, TEKTON.md, GITLAB.md, CICD.md, OCTOPUS.md, CD-OCTOPUS.md, ADDONS.md, HEADLAMP.md, HELM.md, MONITORING.md, LOGGING.md, OBSERVABILITY.md, CA-CLUSTERISSUER.md, CA-ISSUER-NAMESPACE.md (screenshots in
 docs/img/). Readers paste
 blocks; there is nothing to build.
 
@@ -29,7 +29,7 @@ blocks; there is nothing to build.
   row, but References, and a row on OPERATE.md. An option with no guide says `no guide yet` and has no link.
 - `docs/img/certificates/which-certificate-light.svg` and `-dark.svg` (in CERTIFICATES.md, light and dark through
   `<picture>`) draw its chooser and compare table: a change to any of those rows or behaviours, also in
-  CA-ISSUER-NAMESPACE.md, updates both pictures and their alt text in the same PR. Every label in them is a statement
+  CA-ISSUER-NAMESPACE.md or CA-CLUSTERISSUER.md, updates both pictures and their alt text in the same PR. Every label in them is a statement
   from the guides or docs/GLOSSARY.md: no versions, durations, paths or commands.
 - docs/GLOSSARY.md and docs/TESTED.md are not guides: no References, Prerequisites or Tested on row; they are
   not in the guide list or on a group page.
