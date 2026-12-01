@@ -849,23 +849,32 @@ elif ! B="$(vks_k get secret argocd-initial-admin-secret -o jsonpath='{.data.pas
 else
   vks_argocd_api() { curl -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
   vks_argocd_auth() { printf 'header = "Authorization: Bearer %s"\n' "$1"; }
-  vks_why() { W="$(printf '%s\n' "$1" | jq -r '.message // .error // empty' 2>/dev/null)"; printf '%s\n' "${W:-no reason from ArgoCD (a curl: line above, if any, says why)}"; }
+  vks_split() { printf '%s\n' "$2" | LC_ALL=C awk -v w="$1" 'b == 0 && /^HTTP\// { c = $2; h = 1 } h { sub(/\r$/, ""); if ($0 == "") h = 0; next } { b = 1; if (w == "body") print } END { if (w == "code") print c }'; }
+  vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+  vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
+  vks_why() {
+    W="$(printf '%s\n' "$2" | jq -r '.message // .error // empty' 2>/dev/null)"
+    if vks_holds "$W" "$3"; then W="(withheld: it quotes the password)"; fi
+    if [ -z "$1" ]; then printf 'no answer from ArgoCD (see the error above)\n'; else printf 'HTTP %s: %s\n' "$1" "${W:-no reason given}"; fi
+  }
   S="$(printf '%s' "$B" | base64 -d | jq -Rs '{username:"admin",password:.}' \
-    | vks_argocd_api --data-binary @- https://argocd-server/api/v1/session)"
-  B=""
+    | vks_argocd_api -D - --suppress-connect-headers --data-binary @- https://argocd-server/api/v1/session)"
+  C="$(vks_split code "$S")"; S="$(vks_split body "$S")"
   AT="$(printf '%s\n' "$S" | jq -r '.token // empty' 2>/dev/null)"
   if [ -z "$AT" ]; then
-    printf 'FAILED: ArgoCD did not sign admin in: %s; %s is as it was\n' "$(vks_why "$S")" "$CD_DIR/argocd-project.token"
+    printf 'FAILED: ArgoCD did not sign admin in: %s; %s is as it was\n' "$(vks_why "$C" "$S" "$(printf '%s' "$B" | base64 -d)")" "$CD_DIR/argocd-project.token"
   else
-    MT="$(vks_argocd_auth "$AT" | vks_argocd_api -K - --data-binary "$(jq -n --arg id "octopus-gateway-$(date +%Y%m%d%H%M%S)" '{id:$id,expiresIn:7776000}')" \
+    B=""
+    MT="$(vks_argocd_auth "$AT" | vks_argocd_api -K - -D - --suppress-connect-headers --data-binary "$(jq -n --arg id "octopus-gateway-$(date +%Y%m%d%H%M%S)" '{id:$id,expiresIn:7776000}')" \
       https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token)"
+    C="$(vks_split code "$MT")"; MT="$(vks_split body "$MT")"
     ( umask 077
       printf '%s\n' "$MT" | jq -j '.token // empty' > "$CD_DIR/argocd-project.token.new" 2>/dev/null )
     vks_argocd_auth "$AT" | vks_argocd_api -f -K - -X DELETE -o /dev/null https://argocd-server/api/v1/session || echo "NOTE: ArgoCD sign-out failed (the session ends by itself)"
     AT=""
     if [ ! -s "$CD_DIR/argocd-project.token.new" ]; then
       rm -f "$CD_DIR/argocd-project.token.new"
-      printf 'FAILED: ArgoCD made no token: %s; %s is as it was\n' "$(vks_why "$MT")" "$CD_DIR/argocd-project.token"
+      printf 'FAILED: ArgoCD made no token: %s; %s is as it was\n' "$(vks_why "$C" "$MT")" "$CD_DIR/argocd-project.token"
     elif N="$(vks_argocd_auth "$(cat "$CD_DIR/argocd-project.token.new")" | vks_argocd_api -f -K - https://argocd-server/api/v1/applications | jq -e '(.items // []) | length')" \
        && mv -f "$CD_DIR/argocd-project.token.new" "$CD_DIR/argocd-project.token"; then
       echo "token saved: lists $N apps of test-web-apps"
@@ -876,8 +885,9 @@ else
     MT=""
   fi
   S=""
-  unset -f vks_argocd_api vks_argocd_auth vks_why
+  unset -f vks_argocd_api vks_argocd_auth vks_split vks_esc vks_holds vks_why
 fi
+B=""
 ```
 
 </details>
@@ -903,25 +913,38 @@ if (-not $IP -or $LASTEXITCODE -ne 0 -or -not $CRT) {
   [IO.File]::WriteAllText("$CD_DIR\argocd-server.pem", [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($CRT)))
   $AC = '-sS', '--ssl-no-revoke', '--resolve', "argocd-server:443:$IP", '--cacert', "$CD_DIR\argocd-server.pem", '--connect-timeout', '20', '--max-time', '60', '-H', 'Content-Type: application/json'
   $NEW = "$CD_DIR\argocd-project.token.new"
-  function vks_tok($J) { try { "$(($J | ConvertFrom-Json -ErrorAction Stop).token)" } catch { '' } }
-  function vks_why($J) {
-    $w = ''; try { $o = $J | ConvertFrom-Json -ErrorAction Stop; $w = "$(if ($o.message) { $o.message } else { $o.error })" } catch { }
-    if ($w) { $w } else { 'no reason from ArgoCD (a curl: line above, if any, says why)' }
+  function vks_split($raw) {
+    $c = ''; $h = $false; $b = @()
+    foreach ($l in ("$raw" -split '\r?\n')) {
+      if ($b.Count -eq 0 -and $l -match '^HTTP/\S+ (\d{3})') { $c = $Matches[1]; $h = $true }
+      if ($h) { if ($l -eq '') { $h = $false } } else { $b += $l }
+    }
+    @{ code = $c; body = ($b -join "`n").Trim() }
+  }
+  function vks_esc($s) { "$s".Replace('\', '\\').Replace('"', '\"') }
+  function vks_holds($t, $s) { $s -and ($t.Contains("$s") -or $t.Contains((vks_esc $s))) }
+  function vks_json($t) { try { $t | ConvertFrom-Json -ErrorAction Stop } catch { $null } }
+  function vks_why($c, $t, $s) {
+    $r = vks_json $t
+    $w = "$(if ($r.message) { $r.message } else { $r.error })"
+    if (vks_holds $w $s) { $w = '(withheld: it quotes the password)' }
+    if (-not $c) { 'no answer from ArgoCD (see the error above)' } elseif ($w) { "HTTP ${c}: $w" } else { "HTTP ${c}: no reason given" }
   }
   Remove-Item -Force -ErrorAction SilentlyContinue $NEW
   try {
     $global:LASTEXITCODE = $null
     $B = kubectl @KS get secret argocd-initial-admin-secret -o 'jsonpath={.data.password}'
     if ($LASTEXITCODE -ne 0 -or -not $B) { throw "cannot read ArgoCD's first admin password (a kubectl error above, if any, says why)" }
-    [IO.File]::WriteAllText("$CD_DIR\login.json", (@{ username = 'admin'; password = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$B")) } | ConvertTo-Json -Compress))
-    $S = curl.exe @AC --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String
-    $AT = vks_tok $S
-    if (-not $AT) { throw "ArgoCD did not sign admin in: $(vks_why $S)" }
+    $P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$B"))
+    [IO.File]::WriteAllText("$CD_DIR\login.json", (@{ username = 'admin'; password = $P } | ConvertTo-Json -Compress))
+    $S = vks_split (curl.exe @AC -D - --suppress-connect-headers --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String)
+    $AT = "$((vks_json $S.body).token)"
+    if (-not $AT) { throw "ArgoCD did not sign admin in: $(vks_why $S.code $S.body $P)" }
     [IO.File]::WriteAllText("$CD_DIR\admin.cfg", "header = `"Authorization: Bearer $AT`"`n")
     [IO.File]::WriteAllText("$CD_DIR\body.json", (@{ id = "octopus-gateway-$(Get-Date -Format yyyyMMddHHmmss)"; expiresIn = 7776000 } | ConvertTo-Json -Compress))
-    $M = curl.exe @AC -K "$CD_DIR\admin.cfg" --data-binary "@$CD_DIR\body.json" https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token | Out-String
-    $MT = vks_tok $M
-    if ($MT) { [IO.File]::WriteAllText($NEW, $MT) } else { "FAILED: ArgoCD made no token: $(vks_why $M); $CD_DIR\argocd-project.token is as it was" }
+    $M = vks_split (curl.exe @AC -K "$CD_DIR\admin.cfg" -D - --suppress-connect-headers --data-binary "@$CD_DIR\body.json" https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token | Out-String)
+    $MT = "$((vks_json $M.body).token)"
+    if ($MT) { [IO.File]::WriteAllText($NEW, $MT) } else { "FAILED: ArgoCD made no token: $(vks_why $M.code $M.body); $CD_DIR\argocd-project.token is as it was" }
     $global:LASTEXITCODE = $null
     curl.exe @AC -f -K "$CD_DIR\admin.cfg" -X DELETE -o NUL https://argocd-server/api/v1/session
     if ($LASTEXITCODE -ne 0) { "NOTE: ArgoCD sign-out failed (the session ends by itself)" }
@@ -930,7 +953,7 @@ if (-not $IP -or $LASTEXITCODE -ne 0 -or -not $CRT) {
     "FAILED: $($_.Exception.Message); $CD_DIR\argocd-project.token is as it was"
   } finally {
     Remove-Item -Force -ErrorAction SilentlyContinue "$CD_DIR\login.json", "$CD_DIR\admin.cfg", "$CD_DIR\body.json"
-    $B = $null; $S = $null; $AT = $null; $M = $null; $MT = $null
+    $B = $null; $P = $null; $S = $null; $AT = $null; $M = $null; $MT = $null
   }
   $PT = if (Test-Path $NEW) { [IO.File]::ReadAllText($NEW) } else { '' }
   [IO.File]::WriteAllText("$CD_DIR\project.cfg", "header = `"Authorization: Bearer $PT`"`n")
@@ -960,8 +983,8 @@ prints the same; the earlier token keeps working until it ends (step 12 removes 
 **If not:**
 - `FAILED: ArgoCD did not sign admin in: <reason>`, with a reason about the username or password:
   ArgoCD's first `admin` password was changed, so the Secret `argocd-initial-admin-secret` no longer
-  holds it; ask whoever changed it for the password. `no reason from ArgoCD`: the `curl:` line above
-  it, if any, says why.
+  holds it; ask whoever changed it for the password. `no answer from ArgoCD`: the `curl:` line above
+  it says why.
 - `FAILED: cannot read ArgoCD's first admin password`: the kubectl error above says why (often the
   Supervisor login ended, or the Secret `argocd-initial-admin-secret` was deleted).
 - `FAILED: ArgoCD made no token: <reason>`, with a reason that names the project `test-web-apps` or
@@ -1934,23 +1957,34 @@ elif vks_kc create secret generic gw-project-tokens --from-file=PROJECT_AUTH_TOK
       echo "FAILED: cannot read ArgoCD's first admin password (a kubectl error above, if any, says why); nothing deleted"
     else
       vks_argocd_auth() { printf 'header = "Authorization: Bearer %s"\n' "$1"; }
-      vks_why() { W="$(printf '%s\n' "$1" | jq -r '.message // .error // empty' 2>/dev/null)"; printf '%s\n' "${W:-no reason from ArgoCD (a curl: line above, if any, says why)}"; }
+      vks_split() { printf '%s\n' "$2" | LC_ALL=C awk -v w="$1" 'b == 0 && /^HTTP\// { c = $2; h = 1 } h { sub(/\r$/, ""); if ($0 == "") h = 0; next } { b = 1; if (w == "body") print } END { if (w == "code") print c }'; }
+      vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+      vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
+      vks_why() {
+        W="$(printf '%s\n' "$2" | jq -r '.message // .error // empty' 2>/dev/null)"
+        if vks_holds "$W" "$3"; then W="(withheld: it quotes the password)"; fi
+        if [ -z "$1" ]; then printf 'no answer from ArgoCD (see the error above)\n'; else printf 'HTTP %s: %s\n' "$1" "${W:-no reason given}"; fi
+      }
       S="$(printf '%s' "$B" | base64 -d | jq -Rs '{username:"admin",password:.}' \
-        | vks_argocd_api --data-binary @- https://argocd-server/api/v1/session)"
-      B=""
+        | vks_argocd_api -D - --suppress-connect-headers --data-binary @- https://argocd-server/api/v1/session)"
+      C="$(vks_split code "$S")"; S="$(vks_split body "$S")"
       AT="$(printf '%s\n' "$S" | jq -r '.token // empty' 2>/dev/null)"
       if [ -z "$AT" ]; then
-        printf 'FAILED: ArgoCD did not sign admin in: %s; nothing deleted\n' "$(vks_why "$S")"
+        printf 'FAILED: ArgoCD did not sign admin in: %s; nothing deleted\n' "$(vks_why "$C" "$S" "$(printf '%s' "$B" | base64 -d)")"
       else
+        B=""
         printf '%s\n' "$T" | while read -r IAT ID; do
-          vks_argocd_auth "$AT" | vks_argocd_api -f -K - -X DELETE -o /dev/null "https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token/$IAT?id=$ID" \
-            && echo "deleted old token $ID (issued $IAT)"
+          D="$(vks_argocd_auth "$AT" | vks_argocd_api -K - -X DELETE -D - --suppress-connect-headers "https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token/$IAT?id=$ID")"
+          case "$(vks_split code "$D")" in
+            2??) echo "deleted old token $ID (issued $IAT)" ;;
+            *) printf 'FAILED: old token %s not deleted: %s\n' "$ID" "$(vks_why "$(vks_split code "$D")" "$(vks_split body "$D")")" ;;
+          esac
         done
         vks_argocd_auth "$AT" | vks_argocd_api -f -K - -X DELETE -o /dev/null https://argocd-server/api/v1/session || echo "NOTE: ArgoCD sign-out failed (the session ends by itself)"
         AT=""
       fi
-      S=""
-      unset -f vks_argocd_auth vks_why
+      S=""; B=""
+      unset -f vks_argocd_auth vks_split vks_esc vks_holds vks_why
     fi
   fi
   unset -f vks_argocd_api
@@ -2021,21 +2055,38 @@ if ($OK) {
     } elseif ($T.Count -eq 0) {
       "old tokens: none"
     } else {
+      function vks_split($raw) {
+        $c = ''; $h = $false; $b = @()
+        foreach ($l in ("$raw" -split '\r?\n')) {
+          if ($b.Count -eq 0 -and $l -match '^HTTP/\S+ (\d{3})') { $c = $Matches[1]; $h = $true }
+          if ($h) { if ($l -eq '') { $h = $false } } else { $b += $l }
+        }
+        @{ code = $c; body = ($b -join "`n").Trim() }
+      }
+      function vks_esc($s) { "$s".Replace('\', '\\').Replace('"', '\"') }
+      function vks_holds($t, $s) { $s -and ($t.Contains("$s") -or $t.Contains((vks_esc $s))) }
+      function vks_json($t) { try { $t | ConvertFrom-Json -ErrorAction Stop } catch { $null } }
+      function vks_why($c, $t, $s) {
+        $r = vks_json $t
+        $w = "$(if ($r.message) { $r.message } else { $r.error })"
+        if (vks_holds $w $s) { $w = '(withheld: it quotes the password)' }
+        if (-not $c) { 'no answer from ArgoCD (see the error above)' } elseif ($w) { "HTTP ${c}: $w" } else { "HTTP ${c}: no reason given" }
+      }
       try {
         $global:LASTEXITCODE = $null
         $PB = kubectl @KS get secret argocd-initial-admin-secret -o 'jsonpath={.data.password}'
         if ($LASTEXITCODE -ne 0 -or -not $PB) { throw "cannot read ArgoCD's first admin password (a kubectl error above, if any, says why); nothing deleted" }
-        [IO.File]::WriteAllText("$CD_DIR\login.json", (@{ username = 'admin'; password = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$PB")) } | ConvertTo-Json -Compress))
-        $S = curl.exe @AC --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String
+        $P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$PB"))
+        [IO.File]::WriteAllText("$CD_DIR\login.json", (@{ username = 'admin'; password = $P } | ConvertTo-Json -Compress))
+        $S = vks_split (curl.exe @AC -D - --suppress-connect-headers --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String)
         Remove-Item -Force "$CD_DIR\login.json"
-        $AT = ''; $SJ = $null; try { $SJ = $S | ConvertFrom-Json -ErrorAction Stop; $AT = "$($SJ.token)" } catch { }
-        if (-not $AT) { throw "ArgoCD did not sign admin in: $(if ($SJ.message) { $SJ.message } elseif ($SJ.error) { $SJ.error } else { 'no reason from ArgoCD (a curl: line above, if any, says why)' }); nothing deleted" }
+        $AT = "$((vks_json $S.body).token)"
+        if (-not $AT) { throw "ArgoCD did not sign admin in: $(vks_why $S.code $S.body $P); nothing deleted" }
         [IO.File]::WriteAllText("$CD_DIR\admin.cfg", "header = `"Authorization: Bearer $AT`"`n")
         foreach ($I in $T) {
           $IAT = "$($I.iat)"; $ID = "$($I.id)"
-          $global:LASTEXITCODE = $null
-          curl.exe @AC -f -K "$CD_DIR\admin.cfg" -X DELETE -o NUL "https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token/${IAT}?id=${ID}"
-          if ($LASTEXITCODE -eq 0) { "deleted old token $ID (issued $IAT)" }
+          $D = vks_split (curl.exe @AC -K "$CD_DIR\admin.cfg" -X DELETE -D - --suppress-connect-headers "https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token/${IAT}?id=${ID}" | Out-String)
+          if ($D.code -like '2*') { "deleted old token $ID (issued $IAT)" } else { "FAILED: old token $ID not deleted: $(vks_why $D.code $D.body)" }
         }
         $global:LASTEXITCODE = $null
         curl.exe @AC -f -K "$CD_DIR\admin.cfg" -X DELETE -o NUL https://argocd-server/api/v1/session
@@ -2044,7 +2095,7 @@ if ($OK) {
         "FAILED: $($_.Exception.Message)"
       } finally {
         Remove-Item -Force -ErrorAction SilentlyContinue "$CD_DIR\login.json", "$CD_DIR\admin.cfg"
-        $PB = $null; $S = $null; $SJ = $null; $AT = $null
+        $PB = $null; $P = $null; $S = $null; $AT = $null
       }
     }
   }
@@ -2065,6 +2116,8 @@ old token …` line per older token (`old tokens: none` when there was none).
 - `FAILED: ArgoCD did not sign admin in: <reason>; nothing deleted` or `FAILED: cannot read ArgoCD's
   first admin password …; nothing deleted`: as in step 6's **If not**; the gateway already uses the
   new token, and the old ones still work until you run this again.
+- `FAILED: old token … not deleted: <reason>`: that token still works; act on ArgoCD's reason (`no answer
+  from ArgoCD`: the `curl:` line above it says why), then run this block again.
 - `FAILED: no ArgoCD address, or no token or certificate from step 6`: the kubectl error above, if any,
   says why; else run step 6 first.
 - `FAILED: the gateway did not restart with the new token`, `FAILED: cannot read the gateway's log` or

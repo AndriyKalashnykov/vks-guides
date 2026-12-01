@@ -1431,7 +1431,13 @@ VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 OCTOPUS_CA="$HOME/octopus-ca.pem"
 
 vks_kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n octopus "$@"; }
-vks_why() { W="$(printf '%s\n' "$1" | jq -r '[(.Errors // [])[], .ErrorMessage] | map(select(type == "string")) | first // empty' 2>/dev/null)"; printf '%s\n' "${W:-no reason from Octopus (a curl: line above, if any, says why)}"; }
+vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
+vks_why() {
+  W="$(printf '%s\n' "$2" | jq -r '[(.Errors // [])[], .ErrorMessage] | map(select(type == "string")) | first // empty' 2>/dev/null)"
+  if vks_holds "$W" "$3"; then W="(withheld: it quotes the password)"; fi
+  if [ -z "$1" ]; then printf 'no answer from Octopus (see the error above)\n'; else printf 'HTTP %s: %s\n' "$1" "${W:-no reason given}"; fi
+}
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
 elif [ ! -s "$OCTOPUS_CA" ]; then
@@ -1448,18 +1454,19 @@ elif T="$(umask 077 && mktemp -d)"; then
        | curl -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
            -H 'Content-Type: application/json' --data-binary @- "$U/users/login" \
        | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
-  B=""
   case "$C" in
     2??) X="$(awk -F'\t' '$6 ~ /^Octopus-Csrf-Token/ { v = $7 } END { print v }' "$T/jar" 2>/dev/null)" ;;
     *) X="" ;;
   esac
   if [ -n "$X" ]; then
+    B=""
+    ( umask 077; printf 'header = "X-Octopus-Csrf-Token: %s"\n' "$(vks_esc "$X")" > "$T/csrf.cfg" )
     if V="$(curl -fsS --cacert "$OCTOPUS_CA" "$U")" && V="$(printf '%s\n' "$V" | jq -r '.Version // empty')" && [ -n "$V" ]; then
       echo "version: $V"
     else
       echo "FAILED: Octopus did not return its version"
     fi
-    if L="$(curl -fsS --cacert "$OCTOPUS_CA" -b "$T/jar" -H "X-Octopus-Csrf-Token: $X" "$U/licenses/licenses-current-status")" \
+    if L="$(curl -fsS --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" "$U/licenses/licenses-current-status")" \
        && printf '%s\n' "$L" | jq -e 'has("IsCompliant")' >/dev/null 2>&1; then
       printf '%s\n' "$L" | jq -r '"licence compliant: \(.IsCompliant)", "limits: " + ([.Limits[] | "\(.Name) \(.EffectiveLimit)"] | join(", "))'
     else
@@ -1469,11 +1476,12 @@ elif T="$(umask 077 && mktemp -d)"; then
     case "$C" in
       '') echo "FAILED: Octopus did not answer the sign-in (see the error above)" ;;
       2??) echo "FAILED: Octopus answered the sign-in with HTTP $C but set no Octopus-Csrf-Token cookie" ;;
-      *) printf 'FAILED: sign-in refused (HTTP %s): %s\n' "$C" "$(vks_why "$(cat "$T/answer" 2>/dev/null)")" ;;
+      *) printf 'FAILED: sign-in refused: %s\n' "$(vks_why "$C" "$(cat "$T/answer" 2>/dev/null)" "$(printf '%s' "$B" | base64 -d)")" ;;
     esac
   fi
   rm -rf "$T"
 fi
+B=""; X=""
 ```
 
 </details>
@@ -1487,9 +1495,14 @@ $VKS_KUBECONFIG = "$HOME\.kube\${VKS_CLUSTER}.kubeconfig"
 $OCTOPUS_CA = "$HOME\octopus-ca.pem"
 
 function vks_kc { kubectl --kubeconfig $VKS_KUBECONFIG -n octopus @args }
-function vks_why($r) {
-  $w = @(@($r.Errors) + @($r.ErrorMessage) | Where-Object { $_ -is [string] }) | Select-Object -First 1
-  if ($w) { $w } else { 'no reason from Octopus (a curl: line above, if any, says why)' }
+function vks_esc($s) { "$s".Replace('\', '\\').Replace('"', '\"') }
+function vks_holds($t, $s) { $s -and ($t.Contains("$s") -or $t.Contains((vks_esc $s))) }
+function vks_json($t) { try { $t | ConvertFrom-Json -ErrorAction Stop } catch { $null } }
+function vks_why($c, $t, $s) {
+  $r = vks_json $t
+  $w = "$(@(@($r.Errors) + @($r.ErrorMessage) | Where-Object { $_ -is [string] }) | Select-Object -First 1)"
+  if (vks_holds $w $s) { $w = '(withheld: it quotes the password)' }
+  if (-not $c) { 'no answer from Octopus (see the error above)' } elseif ($w) { "HTTP ${c}: $w" } else { "HTTP ${c}: no reason given" }
 }
 $global:LASTEXITCODE = $null
 $IP = vks_kc get service octopus-web -o 'jsonpath={.status.loadBalancer.ingress[0].ip}'
@@ -1507,11 +1520,12 @@ if (-not (Test-Path $OCTOPUS_CA)) { "MISSING: $OCTOPUS_CA (step 8)" } elseif ($I
   try {
     $P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($B))
     [IO.File]::WriteAllText("$T\login.json", (@{ Username = 'admin'; Password = $P; RememberMe = $false } | ConvertTo-Json -Compress))
-    $P = $null; $B = $null
+    $B = $null
     $H = curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -c "$T\jar" -o "$T\answer" -D - --suppress-connect-headers -H 'Content-Type: application/json' --data-binary "@$T\login.json" "$U/users/login" | Out-String
     $C = if ($H -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
     $X = ''; if ($C -like '2*' -and (Test-Path "$T\jar")) { $X = Select-String -Path "$T\jar" -Pattern '\tOctopus-Csrf-Token[^\t]*\t([^\t]+)$' | Select-Object -Last 1 | ForEach-Object { $_.Matches[0].Groups[1].Value } }
-    $S = $null; if (Test-Path "$T\answer") { try { $S = [IO.File]::ReadAllText("$T\answer") | ConvertFrom-Json -ErrorAction Stop } catch { $S = $null } }
+    $S = ''; if (Test-Path "$T\answer") { $S = [IO.File]::ReadAllText("$T\answer") }
+    if ($X) { [IO.File]::WriteAllText("$T\csrf.cfg", "header = `"X-Octopus-Csrf-Token: $(vks_esc $X)`"`n") }
     if ($X) {
       $global:LASTEXITCODE = $null
       $RAW = curl.exe -fsS --ssl-no-revoke --cacert $OCTOPUS_CA @RV $U | Out-String
@@ -1519,7 +1533,7 @@ if (-not (Test-Path $OCTOPUS_CA)) { "MISSING: $OCTOPUS_CA (step 8)" } elseif ($I
       if ($LASTEXITCODE -eq 0) { try { $V = ($RAW | ConvertFrom-Json -ErrorAction Stop).Version } catch { $V = $null } }
       if ($V) { "version: $V" } else { "FAILED: Octopus did not return its version" }
       $global:LASTEXITCODE = $null
-      $RAW = curl.exe -fsS --ssl-no-revoke --cacert $OCTOPUS_CA @RV -b "$T\jar" -H "X-Octopus-Csrf-Token: $X" "$U/licenses/licenses-current-status" | Out-String
+      $RAW = curl.exe -fsS --ssl-no-revoke --cacert $OCTOPUS_CA @RV -b "$T\jar" -K "$T\csrf.cfg" "$U/licenses/licenses-current-status" | Out-String
       $L = $null
       if ($LASTEXITCODE -eq 0) { try { $L = $RAW | ConvertFrom-Json -ErrorAction Stop } catch { $L = $null } }
       if ($L -and $null -ne $L.IsCompliant) {
@@ -1527,9 +1541,9 @@ if (-not (Test-Path $OCTOPUS_CA)) { "MISSING: $OCTOPUS_CA (step 8)" } elseif ($I
         "limits: " + (($L.Limits | ForEach-Object { "$($_.Name) $($_.EffectiveLimit)" }) -join ', ')
       } else { "FAILED: Octopus did not return the licence status (see the error above)" }
     } else {
-      if (-not $C) { "FAILED: Octopus did not answer the sign-in (see the error above)" } elseif ($C -like '2*') { "FAILED: Octopus answered the sign-in with HTTP $C but set no Octopus-Csrf-Token cookie" } else { "FAILED: sign-in refused (HTTP $C): $(vks_why $S)" }
+      if (-not $C) { "FAILED: Octopus did not answer the sign-in (see the error above)" } elseif ($C -like '2*') { "FAILED: Octopus answered the sign-in with HTTP $C but set no Octopus-Csrf-Token cookie" } else { "FAILED: sign-in refused: $(vks_why $C $S $P)" }
     }
-  } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $T; $B = $null; $P = $null }
+  } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $T; $B = $null; $P = $null; $S = $null; $H = $null; $X = $null }
 }
 ```
 
@@ -1544,10 +1558,10 @@ and `Users 1/10`; from the terminal, `version: 2026.3.16049`, `licence compliant
   delete the Secret with `kubectl --kubeconfig <file> -n octopus delete secret octopus-licensekey`,
   run step 3 again, then restart Octopus with `kubectl --kubeconfig <file> -n octopus delete pod
   octopus-octopus-deploy-0`.
-- `Invalid username or password` (browser) or `FAILED: sign-in refused (HTTP …):` with Octopus's reason
+- `Invalid username or password` (browser) or `FAILED: sign-in refused: HTTP …:` with Octopus's reason
   about the username or password: the password is the one in step 3's Secret; a password changed in
   Octopus's web page goes back to it when the pod restarts. Change it with step 12. Another reason
-  after `sign-in refused (HTTP …):` is Octopus's; act on it.
+  after `sign-in refused: HTTP …:` is Octopus's (`(withheld: …)` when it quotes the password); act on it.
 - `FAILED: Octopus did not answer the sign-in` under `curl: (35)`: the web address is not passing
   traffic yet (step 8); run step 9 again in a minute. Under another `curl:` line: that line says why.
 - `FAILED: Octopus answered the sign-in … but set no Octopus-Csrf-Token cookie`: something other than
@@ -1601,8 +1615,16 @@ VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 OCTOPUS_CA="$HOME/octopus-ca.pem"
 
 vks_kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n octopus "$@"; }
-vks_api() { curl -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -b "$T/jar" -H "X-Octopus-Csrf-Token: $X" -H 'Content-Type: application/json' "$@"; }
-vks_why() { W="$(printf '%s\n' "$1" | jq -r '[(.Errors // [])[], .ErrorMessage] | map(select(type == "string")) | first // empty' 2>/dev/null)"; printf '%s\n' "${W:-no reason from Octopus (a curl: line above, if any, says why)}"; }
+vks_api() { curl -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" -H 'Content-Type: application/json' "$@"; }
+vks_has() { J="$(vks_api -f "$U/Spaces-1/$1/all")" && printf '%s\n' "$J" | jq -r --arg n "$2" 'if type == "array" then any(.[]; .Name == $n) else empty end' 2>/dev/null; }
+vks_split() { printf '%s\n' "$2" | LC_ALL=C awk -v w="$1" 'b == 0 && /^HTTP\// { c = $2; h = 1 } h { sub(/\r$/, ""); if ($0 == "") h = 0; next } { b = 1; if (w == "body") print } END { if (w == "code") print c }'; }
+vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
+vks_why() {
+  W="$(printf '%s\n' "$2" | jq -r '[(.Errors // [])[], .ErrorMessage] | map(select(type == "string")) | first // empty' 2>/dev/null)"
+  if vks_holds "$W" "$3"; then W="(withheld: it quotes the password)"; fi
+  if [ -z "$1" ]; then printf 'no answer from Octopus (see the error above)\n'; else printf 'HTTP %s: %s\n' "$1" "${W:-no reason given}"; fi
+}
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
 elif [ ! -s "$OCTOPUS_CA" ]; then
@@ -1619,49 +1641,60 @@ elif T="$(umask 077 && mktemp -d)"; then
        | curl -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
            -H 'Content-Type: application/json' --data-binary @- "$U/users/login" \
        | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
-  B=""
   case "$C" in
     2??) X="$(awk -F'\t' '$6 ~ /^Octopus-Csrf-Token/ { v = $7 } END { print v }' "$T/jar" 2>/dev/null)" ;;
     *) X="" ;;
   esac
   if [ -n "$X" ]; then
+    B=""
+    ( umask 077; printf 'header = "X-Octopus-Csrf-Token: %s"\n' "$(vks_esc "$X")" > "$T/csrf.cfg" )
+    ALL=yes
     for E in dev test prod; do
-      if vks_api -f "$U/Spaces-1/environments/all" | jq -e --arg n "$E" 'any(.[]; .Name == $n)' >/dev/null; then
-        echo "environment $E: exists"
-      else
-        R="$(jq -nc --arg n "$E" '{Name: $n}' | vks_api --data-binary @- "$U/Spaces-1/environments")"
-        if printf '%s\n' "$R" | jq -e '.Name' >/dev/null 2>&1; then
-          printf '%s\n' "$R" | jq -r '"environment \(.Name): created"'
-        else
-          printf 'FAILED: environment %s not created: %s\n' "$E" "$(vks_why "$R")"
-        fi
-      fi
+      case "$(vks_has environments "$E")" in
+        true) echo "environment $E: exists" ;;
+        false)
+          R="$(jq -nc --arg n "$E" '{Name: $n}' | vks_api -D - --suppress-connect-headers --data-binary @- "$U/Spaces-1/environments")"
+          if vks_split body "$R" | jq -e '.Name' >/dev/null 2>&1; then
+            vks_split body "$R" | jq -r '"environment \(.Name): created"'
+          else
+            ALL=no; printf 'FAILED: environment %s not created: %s\n' "$E" "$(vks_why "$(vks_split code "$R")" "$(vks_split body "$R")")"
+          fi ;;
+        *) ALL=no; echo "FAILED: cannot read the environments (see the error above); environment $E not created"; break ;;
+      esac
     done
-    if vks_api -f "$U/Spaces-1/lifecycles/all" | jq -e 'any(.[]; .Name == "dev-test-prod")' >/dev/null; then
-      echo "lifecycle dev-test-prod: exists"
-    elif ENV="$(vks_api -f "$U/Spaces-1/environments/all")" && ENV="$(printf '%s\n' "$ENV" | jq -c 'map({(.Name): .Id}) | add')"; then
-      R="$(jq -nc --argjson e "$ENV" '{Name: "dev-test-prod", Phases: [
-          {Name: "dev", AutomaticDeploymentTargets: [$e.dev], OptionalDeploymentTargets: [], MinimumEnvironmentsBeforePromotion: 0},
-          {Name: "test", AutomaticDeploymentTargets: [], OptionalDeploymentTargets: [$e.test], MinimumEnvironmentsBeforePromotion: 0},
-          {Name: "prod", AutomaticDeploymentTargets: [], OptionalDeploymentTargets: [$e.prod], MinimumEnvironmentsBeforePromotion: 0}]}' \
-        | vks_api --data-binary @- "$U/Spaces-1/lifecycles")"
-      if printf '%s\n' "$R" | jq -e '.Name' >/dev/null 2>&1; then
-        printf '%s\n' "$R" | jq -r '"lifecycle \(.Name): created, phases " + ([.Phases[].Name] | join(","))'
-      else
-        printf 'FAILED: lifecycle dev-test-prod not created: %s\n' "$(vks_why "$R")"
-      fi
+    if [ "$ALL" = yes ]; then
+      case "$(vks_has lifecycles dev-test-prod)" in
+        true) echo "lifecycle dev-test-prod: exists" ;;
+        false)
+          if ENV="$(vks_api -f "$U/Spaces-1/environments/all")" && ENV="$(printf '%s\n' "$ENV" | jq -c 'map({(.Name): .Id}) | add')"; then
+            R="$(jq -nc --argjson e "$ENV" '{Name: "dev-test-prod", Phases: [
+                {Name: "dev", AutomaticDeploymentTargets: [$e.dev], OptionalDeploymentTargets: [], MinimumEnvironmentsBeforePromotion: 0},
+                {Name: "test", AutomaticDeploymentTargets: [], OptionalDeploymentTargets: [$e.test], MinimumEnvironmentsBeforePromotion: 0},
+                {Name: "prod", AutomaticDeploymentTargets: [], OptionalDeploymentTargets: [$e.prod], MinimumEnvironmentsBeforePromotion: 0}]}' \
+              | vks_api -D - --suppress-connect-headers --data-binary @- "$U/Spaces-1/lifecycles")"
+            if vks_split body "$R" | jq -e '.Name' >/dev/null 2>&1; then
+              vks_split body "$R" | jq -r '"lifecycle \(.Name): created, phases " + ([.Phases[].Name] | join(","))'
+            else
+              printf 'FAILED: lifecycle dev-test-prod not created: %s\n' "$(vks_why "$(vks_split code "$R")" "$(vks_split body "$R")")"
+            fi
+          else
+            echo "FAILED: cannot read the environments (see the error above); lifecycle not created"
+          fi ;;
+        *) echo "FAILED: cannot read the lifecycles (see the error above); lifecycle not created" ;;
+      esac
     else
-      echo "FAILED: cannot read the environments (see the error above); lifecycle not created"
+      echo "FAILED: lifecycle dev-test-prod not created: an environment is missing (see above)"
     fi
   else
     case "$C" in
       '') echo "FAILED: Octopus did not answer the sign-in (see the error above)" ;;
       2??) echo "FAILED: Octopus answered the sign-in with HTTP $C but set no Octopus-Csrf-Token cookie" ;;
-      *) printf 'FAILED: sign-in refused (HTTP %s): %s\n' "$C" "$(vks_why "$(cat "$T/answer" 2>/dev/null)")" ;;
+      *) printf 'FAILED: sign-in refused: %s\n' "$(vks_why "$C" "$(cat "$T/answer" 2>/dev/null)" "$(printf '%s' "$B" | base64 -d)")" ;;
     esac
   fi
   rm -rf "$T"
 fi
+B=""; X=""
 ```
 
 </details>
@@ -1680,17 +1713,36 @@ $IP = vks_kc get service octopus-web -o 'jsonpath={.status.loadBalancer.ingress[
 $IPRC = $LASTEXITCODE
 $U = 'https://octopus-web.octopus.svc/api'; $RV = '--resolve', "octopus-web.octopus.svc:443:$IP"
 $T = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName())
+function vks_curl { curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -b "$T\jar" -K "$T\csrf.cfg" -H 'Content-Type: application/json' @args }
 function vks_api($path, $body) {
-  $a = @('-sS', '--connect-timeout', '20', '--ssl-no-revoke', '--cacert', $OCTOPUS_CA) + $RV + @('-b', "$T\jar", '-H', "X-Octopus-Csrf-Token: $X", '-H', 'Content-Type: application/json')
-  if ($body) { [IO.File]::WriteAllText("$T\body.json", $body); $a += @('--data-binary', "@$T\body.json") } else { $a = @('-f') + $a }
-  $global:LASTEXITCODE = $null
-  $raw = (curl.exe @a "$U/$path") | Out-String
-  if (-not $body -and $LASTEXITCODE -ne 0) { return $null }
-  if ($raw.Trim()) { try { $raw | ConvertFrom-Json -ErrorAction Stop } catch { $null } }
+  [IO.File]::WriteAllText("$T\body.json", $body)
+  vks_split (vks_curl '-D' '-' '--suppress-connect-headers' '--data-binary' "@$T\body.json" "$U/$path" | Out-String)
 }
-function vks_why($r) {
-  $w = @(@($r.Errors) + @($r.ErrorMessage) | Where-Object { $_ -is [string] }) | Select-Object -First 1
-  if ($w) { $w } else { 'no reason from Octopus (a curl: line above, if any, says why)' }
+function vks_all($path) {
+  $global:LASTEXITCODE = $null
+  $raw = (vks_curl '-f' "$U/Spaces-1/$path/all" | Out-String).Trim()
+  if ($LASTEXITCODE -eq 0 -and $raw.StartsWith('[')) { $raw }
+}
+function vks_has($path, $n) {
+  $raw = vks_all $path
+  if ($raw) { try { "$(@(ConvertFrom-Json $raw -ErrorAction Stop | ForEach-Object { $_ } | Where-Object { $_.Name -eq $n }).Count -gt 0)" } catch { '' } }
+}
+function vks_split($raw) {
+  $c = ''; $h = $false; $b = @()
+  foreach ($l in ("$raw" -split '\r?\n')) {
+    if ($b.Count -eq 0 -and $l -match '^HTTP/\S+ (\d{3})') { $c = $Matches[1]; $h = $true }
+    if ($h) { if ($l -eq '') { $h = $false } } else { $b += $l }
+  }
+  @{ code = $c; body = ($b -join "`n").Trim() }
+}
+function vks_esc($s) { "$s".Replace('\', '\\').Replace('"', '\"') }
+function vks_holds($t, $s) { $s -and ($t.Contains("$s") -or $t.Contains((vks_esc $s))) }
+function vks_json($t) { try { $t | ConvertFrom-Json -ErrorAction Stop } catch { $null } }
+function vks_why($c, $t, $s) {
+  $r = vks_json $t
+  $w = "$(@(@($r.Errors) + @($r.ErrorMessage) | Where-Object { $_ -is [string] }) | Select-Object -First 1)"
+  if (vks_holds $w $s) { $w = '(withheld: it quotes the password)' }
+  if (-not $c) { 'no answer from Octopus (see the error above)' } elseif ($w) { "HTTP ${c}: $w" } else { "HTTP ${c}: no reason given" }
 }
 if (-not (Test-Path $OCTOPUS_CA)) { "MISSING: $OCTOPUS_CA (step 8)" } elseif ($IPRC -ne 0) {
   "FAILED: cannot read the Service octopus-web (see the kubectl error above)"
@@ -1703,29 +1755,39 @@ if (-not (Test-Path $OCTOPUS_CA)) { "MISSING: $OCTOPUS_CA (step 8)" } elseif ($I
   try {
     $P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($B))
     [IO.File]::WriteAllText("$T\login.json", (@{ Username = 'admin'; Password = $P } | ConvertTo-Json -Compress))
-    $P = $null; $B = $null
+    $B = $null
     $H = curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -c "$T\jar" -o "$T\answer" -D - --suppress-connect-headers -H 'Content-Type: application/json' --data-binary "@$T\login.json" "$U/users/login" | Out-String
     $C = if ($H -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
     $X = ''; if ($C -like '2*' -and (Test-Path "$T\jar")) { $X = Select-String -Path "$T\jar" -Pattern '\tOctopus-Csrf-Token[^\t]*\t([^\t]+)$' | Select-Object -Last 1 | ForEach-Object { $_.Matches[0].Groups[1].Value } }
-    $S = $null; if (Test-Path "$T\answer") { try { $S = [IO.File]::ReadAllText("$T\answer") | ConvertFrom-Json -ErrorAction Stop } catch { $S = $null } }
+    $S = ''; if (Test-Path "$T\answer") { $S = [IO.File]::ReadAllText("$T\answer") }
+    if ($X) { [IO.File]::WriteAllText("$T\csrf.cfg", "header = `"X-Octopus-Csrf-Token: $(vks_esc $X)`"`n") }
     if (-not $X) {
-      if (-not $C) { "FAILED: Octopus did not answer the sign-in (see the error above)" } elseif ($C -like '2*') { "FAILED: Octopus answered the sign-in with HTTP $C but set no Octopus-Csrf-Token cookie" } else { "FAILED: sign-in refused (HTTP $C): $(vks_why $S)" }
+      if (-not $C) { "FAILED: Octopus did not answer the sign-in (see the error above)" } elseif ($C -like '2*') { "FAILED: Octopus answered the sign-in with HTTP $C but set no Octopus-Csrf-Token cookie" } else { "FAILED: sign-in refused: $(vks_why $C $S $P)" }
     } else {
+      $ALL = $true
       foreach ($E in 'dev', 'test', 'prod') {
-        if ((vks_api 'Spaces-1/environments/all').Name -contains $E) { "environment ${E}: exists" } else { $R = vks_api 'Spaces-1/environments' (@{ Name = $E } | ConvertTo-Json -Compress); if ($R.Name) { "environment $($R.Name): created" } else { "FAILED: environment $E not created: $(vks_why $R)" } }
+        $HAS = vks_has 'environments' $E
+        if ($HAS -eq 'True') { "environment ${E}: exists" } elseif ($HAS -eq 'False') {
+          $R = vks_api 'Spaces-1/environments' (@{ Name = $E } | ConvertTo-Json -Compress)
+          $J = vks_json $R.body
+          if ($J.Name) { "environment $($J.Name): created" } else { $ALL = $false; "FAILED: environment $E not created: $(vks_why $R.code $R.body)" }
+        } else { $ALL = $false; "FAILED: cannot read the environments (see the error above); environment $E not created"; break }
       }
-      $EN = $null
-      if ((vks_api 'Spaces-1/lifecycles/all').Name -contains 'dev-test-prod') { "lifecycle dev-test-prod: exists" } elseif ($null -eq ($EN = vks_api 'Spaces-1/environments/all')) { "FAILED: cannot read the environments (see the error above); lifecycle not created" } else {
-        $ID = @{}; foreach ($N in $EN) { $ID[$N.Name] = $N.Id }
-        $L = @{ Name = 'dev-test-prod'; Phases = @(
-          @{ Name = 'dev'; AutomaticDeploymentTargets = @($ID['dev']); OptionalDeploymentTargets = @(); MinimumEnvironmentsBeforePromotion = 0 },
-          @{ Name = 'test'; AutomaticDeploymentTargets = @(); OptionalDeploymentTargets = @($ID['test']); MinimumEnvironmentsBeforePromotion = 0 },
-          @{ Name = 'prod'; AutomaticDeploymentTargets = @(); OptionalDeploymentTargets = @($ID['prod']); MinimumEnvironmentsBeforePromotion = 0 }) }
-        $R = vks_api 'Spaces-1/lifecycles' ($L | ConvertTo-Json -Depth 5 -Compress)
-        if ($R.Name) { "lifecycle $($R.Name): created, phases $(($R.Phases | ForEach-Object { $_.Name }) -join ',')" } else { "FAILED: lifecycle dev-test-prod not created: $(vks_why $R)" }
-      }
+      if ($ALL) {
+        $HAS = vks_has 'lifecycles' 'dev-test-prod'
+        if ($HAS -eq 'True') { "lifecycle dev-test-prod: exists" } elseif ($HAS -ne 'False') { "FAILED: cannot read the lifecycles (see the error above); lifecycle not created" } elseif (-not ($EN = vks_json (vks_all 'environments'))) { "FAILED: cannot read the environments (see the error above); lifecycle not created" } else {
+          $ID = @{}; foreach ($N in $EN) { $ID[$N.Name] = $N.Id }
+          $L = @{ Name = 'dev-test-prod'; Phases = @(
+            @{ Name = 'dev'; AutomaticDeploymentTargets = @($ID['dev']); OptionalDeploymentTargets = @(); MinimumEnvironmentsBeforePromotion = 0 },
+            @{ Name = 'test'; AutomaticDeploymentTargets = @(); OptionalDeploymentTargets = @($ID['test']); MinimumEnvironmentsBeforePromotion = 0 },
+            @{ Name = 'prod'; AutomaticDeploymentTargets = @(); OptionalDeploymentTargets = @($ID['prod']); MinimumEnvironmentsBeforePromotion = 0 }) }
+          $R = vks_api 'Spaces-1/lifecycles' ($L | ConvertTo-Json -Depth 5 -Compress)
+          $J = vks_json $R.body
+          if ($J.Name) { "lifecycle $($J.Name): created, phases $(($J.Phases | ForEach-Object { $_.Name }) -join ',')" } else { "FAILED: lifecycle dev-test-prod not created: $(vks_why $R.code $R.body)" }
+        }
+      } else { "FAILED: lifecycle dev-test-prod not created: an environment is missing (see above)" }
     }
-  } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $T; $B = $null; $P = $null }
+  } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $T; $B = $null; $P = $null; $S = $null; $H = $null; $X = $null }
 }
 ```
 
@@ -1735,9 +1797,10 @@ if (-not (Test-Path $OCTOPUS_CA)) { "MISSING: $OCTOPUS_CA (step 8)" } elseif ($I
 dev-test-prod: created, phases dev,test,prod` (`exists` when run again).
 
 **If not:**
-- `FAILED: sign-in refused (HTTP …): <reason>`, `FAILED: Octopus …the sign-in…` or `FAILED:` about
+- `FAILED: sign-in refused: <reason>`, `FAILED: Octopus …the sign-in…` or `FAILED:` about
   `octopus-web` or `octopus-adminpassword`: see step 9.
-- `FAILED: cannot read the environments`: the `curl:` line above says why; run this again.
+- `FAILED: cannot read the environments` or `FAILED: cannot read the lifecycles`: the `curl:` line above,
+  if any, says why (without one, Octopus answered something else than a list); run this again.
 - `FAILED: environment … not created: <reason>` or `FAILED: lifecycle dev-test-prod not created: <reason>`:
   the reason is Octopus's; fix it and run this again.
 

@@ -1153,7 +1153,7 @@ vks_send() {
   esac
   W="$(cat "$T/answer" 2>/dev/null)"
   if vks_holds "$W" "$NEXUS_ADMIN_PASSWORD" || vks_holds "$W" "$P0"; then W="(withheld: it quotes a password)"; fi
-  printf 'FAILED: Nexus refused %s %s (HTTP %s): %s\n' "$1" "$3" "$C" "$(printf '%s' "$W" | tr -s '\n' ' ' | cut -c1-300)"
+  printf 'FAILED: Nexus refused %s %s (HTTP %s): %s\n' "$1" "$3" "$C" "$(printf '%s' "${W:-no reason given}" | tr -s '\n' ' ' | cut -c1-300)"
   W=""
   return 1
 }
@@ -1214,7 +1214,7 @@ function vks_send($m, $ct, $path) {
   if (-not $c) { "FAILED: Nexus did not answer $m $path (see the error above)" } elseif ($c -notlike '2*') {
     $w = ''; if (Test-Path "$T\answer") { $w = [IO.File]::ReadAllText("$T\answer") }
     if ((vks_holds $w $NEW) -or (vks_holds $w $P0)) { $w = '(withheld: it quotes a password)' }
-    $w = $w -replace '\s+', ' '
+    $w = $w -replace '\s+', ' '; if (-not $w.Trim()) { $w = 'no reason given' }
     "FAILED: Nexus refused $m $path (HTTP $c): $($w.Substring(0, [Math]::Min(300, $w.Length)))"
   }
 }
@@ -1263,7 +1263,7 @@ Remove-Variable -ErrorAction SilentlyContinue NEXUS_ADMIN_PASSWORD
   logins for a short while after wrong passwords; wait a minute, then run the block again with the
   right password.
 - Another `FAILED: Nexus refused …`: the reason after the colon is Nexus's (`(withheld: …)` when it
-  quotes a password you typed); fix it and run both blocks again.
+  quotes a password); fix it and run both blocks again.
 - `FAILED: Nexus did not answer …`: the `curl:` line above it says why; run both blocks again once
   Nexus answers (step 6).
 - `MISSING: …nexus-ca.pem`, `SSL certificate problem` or `curl: (60)`: run step 7, then both blocks
@@ -1326,7 +1326,7 @@ vks_send() {
   esac
   W="$(cat "$T/answer" 2>/dev/null)"
   if vks_holds "$W" "$NEXUS_ADMIN_PASSWORD" || vks_holds "$W" "$NEXUS_PUSH_PASSWORD" || vks_holds "$W" "$NEXUS_PULL_PASSWORD"; then W="(withheld: it quotes a password)"; fi
-  printf 'FAILED: Nexus refused %s %s (HTTP %s): %s\n' "$1" "$3" "$C" "$(printf '%s' "$W" | tr -s '\n' ' ' | cut -c1-300)"
+  printf 'FAILED: Nexus refused %s %s (HTTP %s): %s\n' "$1" "$3" "$C" "$(printf '%s' "${W:-no reason given}" | tr -s '\n' ' ' | cut -c1-300)"
   W=""
   return 1
 }
@@ -1372,7 +1372,7 @@ elif T="$(umask 077 && mktemp -d)"; then
   echo "pull role: $(vks_nx "$U/security/roles/${NEXUS_REPO}-pull" | jq -c .privileges)"
   rm -rf "$T"
 fi
-unset NEXUS_ADMIN_PASSWORD NEXUS_PUSH_PASSWORD NEXUS_PULL_PASSWORD
+unset NEXUS_ADMIN_PASSWORD NEXUS_PUSH_PASSWORD NEXUS_PULL_PASSWORD; P=""
 ```
 
 </details>
@@ -1404,7 +1404,7 @@ function vks_send($m, $ct, $path) {
   if (-not $c) { "FAILED: Nexus did not answer $m $path (see the error above)" } elseif ($c -notlike '2*') {
     $w = ''; if (Test-Path "$T\answer") { $w = [IO.File]::ReadAllText("$T\answer") }
     if ((vks_holds $w $A) -or (vks_holds $w (vks_plain $NEXUS_PUSH_PASSWORD)) -or (vks_holds $w (vks_plain $NEXUS_PULL_PASSWORD))) { $w = '(withheld: it quotes a password)' }
-    $w = $w -replace '\s+', ' '
+    $w = $w -replace '\s+', ' '; if (-not $w.Trim()) { $w = 'no reason given' }
     "FAILED: Nexus refused $m $path (HTTP $c): $($w.Substring(0, [Math]::Min(300, $w.Length)))"
   }
 }
@@ -1465,7 +1465,7 @@ with `read` and `browse`.
 - `FAILED: Nexus refused POST repositories/docker/hosted (HTTP 400): <reason>`: `NEXUS_REPO` holds
   characters other than letters, digits, `-`, `_` and `.`, or another reason Nexus names.
 - Another `FAILED: Nexus refused …` (at a role or a user): the reason after the colon is Nexus's
-  (`(withheld: …)` when it quotes a password you typed); fix it and run both blocks again.
+  (`(withheld: …)` when it quotes a password); fix it and run both blocks again.
 - `FAILED: Nexus did not answer …`: the `curl:` line above it says why; run both blocks again once
   Nexus answers (step 6).
 - `MISSING: …nexus-ca.pem`, `SSL certificate problem` or `curl: (60)`: run step 7, then both blocks

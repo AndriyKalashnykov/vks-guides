@@ -147,9 +147,9 @@ blocks; there is nothing to build.
   removes the reader's alias. Older blocks are not yet changed, besides the sh blocks of KEYCLOAK-VKS steps 2 and 3,
   NEXUS steps 1 and 3, OCTOPUS steps 1, 3 (its second block), 6 and 7, GITLAB step 1 and CICD step 6 (With GitLab), and
   the sh and PowerShell blocks of NEXUS steps 8 and 9 (the second block of each), OCTOPUS steps 9 (the terminal check)
-  and 10, and CD-OCTOPUS steps 6 and 12 (the token rotation). The walkbox runner starts each shell with `\unalias -a`,
-  so a walkbox run does not test this: paste the block into `bash -i` and `zsh -i` with `alias k=kubectl` and the
-  `alias -g` names set, the old text first.
+  and 10, CD-OCTOPUS steps 6 and 12 (the token rotation), and TEKTON step 5 (Send a request). The walkbox runner starts
+  each shell with `\unalias -a`, so a walkbox run does not test this: paste the block into `bash -i` and `zsh -i` with
+  `alias k=kubectl` and the `alias -g` names set, the old text first.
 - A block that makes a CA certificate a cert-manager CA Issuer signs with makes it an intermediate with: `pathlen:0`,
   `extendedKeyUsage=serverAuth`, and critical name constraints: `permitted;DNS:<zone>`, `permitted;URI:.invalid`,
   `permitted;email:.invalid`, `excluded;IP:` for all of IPv4 and IPv6. The Issuer signs any name it is asked for, so these are
@@ -163,9 +163,10 @@ blocks; there is nothing to build.
   which drops the server's reason: judge it by the response body and print `FAILED: …` with the reason via
   `printf`, never `echo` (zsh's echo eats backslashes) (CD-OCTOPUS step 9). Where a body does not prove
   success, judge the status line: `-D - --suppress-connect-headers`, the last `HTTP/` line (NEXUS step 8;
-  OCTOPUS step 9, with the CSRF cookie), not `-w`: Windows curl 8.8.0 loses its status on an ECDSA chain. A
-  reason that quotes a password the block holds is withheld (NEXUS steps 8 and 9). No guide block or example
-  sends a request body with `curl -f` (scanned 2026-11-30).
+  OCTOPUS step 9, with the CSRF cookie), not `-w`: Windows curl 8.8.0 loses its status on an ECDSA chain. The
+  `FAILED: …` line names the HTTP status, so that a refusal with an empty body still says something. A reason
+  that quotes a password the block holds is withheld (`vks_holds`: NEXUS steps 8 and 9, OCTOPUS steps 9 and 10,
+  CD-OCTOPUS steps 6 and 12). No guide block or example sends a request body with `curl -f` (scanned 2026-12-01).
 - A check whose output goes through `sed`/`grep` to print its result also prints `FAILED: …` when that result
   is missing: a tool that fails before the pipe leaves the reader with no line at all. OCTOPUS step 8 piped
   `curl --http2 -v` into `sed`, and on Photon OS 5 (curl 8.22 without HTTP/2) printed nothing (#257). Prefer a
