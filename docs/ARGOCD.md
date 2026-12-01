@@ -327,8 +327,9 @@ password on a line of its own.
 **If not:**
 - Different fingerprints: something between you and ArgoCD replaces certificates (a company
   proxy), or the address is another server. Do not type the password. If `argocd-server-tls`
-  exists, check first that its `tls.crt` and `tls.key` belong together: otherwise ArgoCD serves
-  `argocd-secret`'s certificate.
+  exists, check it first: ArgoCD 3.5 serves an earlier certificate while that Secret has no label
+  `app.kubernetes.io/part-of: argocd`, and while its `tls.crt` and `tls.key` do not belong together
+  (a server that restarts then stops with `private key does not match public key`).
 - `secrets "argocd-initial-admin-secret" not found`: someone changed the admin password and
   removed the first one. Ask them for it.
 
