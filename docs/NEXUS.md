@@ -1139,13 +1139,22 @@ NEXUS_REGISTRY="192.168.10.50"
 NEXUS_CA="$HOME/nexus-ca.pem"
 
 U="https://${NEXUS_REGISTRY}/service/rest/v1"
-vks_cfg() { printf 'user = "admin:%s"\n' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')" > "$T/admin.cfg"; }
+vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
+vks_cfg() { printf 'user = "admin:%s"\n' "$(vks_esc "$1")" > "$T/admin.cfg"; }
 vks_nx() { curl -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
 vks_send() {
   rm -f "$T/answer"
-  C="$(curl -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -w '%{http_code}' -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3")" || C=000
-  case "$C" in 2??) return 0 ;; esac
-  printf 'FAILED: Nexus refused %s %s (HTTP %s): %s\n' "$1" "$3" "$C" "$(cat "$T/answer" 2>/dev/null | tr -s '\n' ' ' | cut -c1-300)"
+  C="$(curl -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
+    | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
+  case "$C" in
+    2??) return 0 ;;
+    '') printf 'FAILED: Nexus did not answer %s %s (see the error above)\n' "$1" "$3"; return 1 ;;
+  esac
+  W="$(cat "$T/answer" 2>/dev/null)"
+  if vks_holds "$W" "$NEXUS_ADMIN_PASSWORD" || vks_holds "$W" "$P0"; then W="(withheld: it quotes a password)"; fi
+  printf 'FAILED: Nexus refused %s %s (HTTP %s): %s\n' "$1" "$3" "$C" "$(printf '%s' "$W" | tr -s '\n' ' ' | cut -c1-300)"
+  W=""
   return 1
 }
 if ! command -v jq >/dev/null 2>&1; then
@@ -1194,15 +1203,19 @@ if ($NEXUS_REGISTRY -match '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') { $H = 'nexus.nex
 $U = "https://$H/service/rest/v1"
 $T = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName())
 $OutputEncoding = New-Object Text.UTF8Encoding $false
-function vks_cfg($p) { [IO.File]::WriteAllText("$T\admin.cfg", "user = `"admin:$($p.Replace('\', '\\').Replace('"', '\"'))`"`n") }
+function vks_esc($s) { "$s".Replace('\', '\\').Replace('"', '\"') }
+function vks_holds($t, $s) { $s -and ($t.Contains("$s") -or $t.Contains((vks_esc $s))) }
+function vks_cfg($p) { [IO.File]::WriteAllText("$T\admin.cfg", "user = `"admin:$(vks_esc $p)`"`n") }
 function vks_nx { $input | curl.exe -fsS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV @args }
 function vks_send($m, $ct, $path) {
   Remove-Item -Force -ErrorAction SilentlyContinue "$T\answer"
   $h = $input | curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV -X $m -H "Content-Type: $ct" -d '@-' -o "$T\answer" -D - --suppress-connect-headers "$U/$path" | Out-String
-  $c = if ($h -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
-  if ($c -notlike '2*') {
-    $a = ''; if (Test-Path "$T\answer") { $a = [IO.File]::ReadAllText("$T\answer") -replace '\s+', ' ' }
-    "FAILED: Nexus refused $m $path (HTTP $c): $($a.Substring(0, [Math]::Min(300, $a.Length)))"
+  $c = if ($h -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
+  if (-not $c) { "FAILED: Nexus did not answer $m $path (see the error above)" } elseif ($c -notlike '2*') {
+    $w = ''; if (Test-Path "$T\answer") { $w = [IO.File]::ReadAllText("$T\answer") }
+    if ((vks_holds $w $NEW) -or (vks_holds $w $P0)) { $w = '(withheld: it quotes a password)' }
+    $w = $w -replace '\s+', ' '
+    "FAILED: Nexus refused $m $path (HTTP $c): $($w.Substring(0, [Math]::Min(300, $w.Length)))"
   }
 }
 if (-not $NEXUS_ADMIN_PASSWORD -or $NEXUS_ADMIN_PASSWORD.Length -eq 0) { "STOPPED: type the new admin password first (the line above)" } elseif (-not (Test-Path $NEXUS_CA)) { "MISSING: $NEXUS_CA (step 7)" } elseif (-not $($P0 = kubectl --kubeconfig $VKS_KUBECONFIG -n nexus exec nexus-0 -c nexus -- sh -c 'cat /nexus-data/admin.password 2>/dev/null; true'; $LASTEXITCODE -eq 0)) { "FAILED: cannot read nexus-0 (see the kubectl error above)" } else {
@@ -1249,9 +1262,12 @@ Remove-Variable -ErrorAction SilentlyContinue NEXUS_ADMIN_PASSWORD
 - `The requested URL returned error: 429` or `FAILED: Nexus refused … (HTTP 429)`: Nexus blocks
   logins for a short while after wrong passwords; wait a minute, then run the block again with the
   right password.
-- Another `FAILED: Nexus refused …`: the reason after the colon is Nexus's (`HTTP 000` with a `curl:`
-  line above it: Nexus did not answer); fix it and run the block again.
-- `MISSING: …nexus-ca.pem` or `SSL certificate problem`: run step 7 first.
+- Another `FAILED: Nexus refused …`: the reason after the colon is Nexus's (`(withheld: …)` when it
+  quotes a password you typed); fix it and run both blocks again.
+- `FAILED: Nexus did not answer …`: the `curl:` line above it says why; run both blocks again once
+  Nexus answers (step 6).
+- `MISSING: …nexus-ca.pem`, `SSL certificate problem` or `curl: (60)`: run step 7, then both blocks
+  again.
 
 ## 9. Create the Docker repository, a push user and a pull user
 
@@ -1297,20 +1313,31 @@ NEXUS_PULL_USER="apps-pull"
 
 U="https://${NEXUS_REGISTRY}/service/rest/v1"
 V="nx-repository-view-docker-${NEXUS_REPO}"
+vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
 vks_nx() { curl -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
 vks_send() {
   rm -f "$T/answer"
-  C="$(curl -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -w '%{http_code}' -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3")" || C=000
-  case "$C" in 2??) return 0 ;; esac
-  printf 'FAILED: Nexus refused %s %s (HTTP %s): %s\n' "$1" "$3" "$C" "$(cat "$T/answer" 2>/dev/null | tr -s '\n' ' ' | cut -c1-300)"
+  C="$(curl -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
+    | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
+  case "$C" in
+    2??) return 0 ;;
+    '') printf 'FAILED: Nexus did not answer %s %s (see the error above)\n' "$1" "$3"; return 1 ;;
+  esac
+  W="$(cat "$T/answer" 2>/dev/null)"
+  if vks_holds "$W" "$NEXUS_ADMIN_PASSWORD" || vks_holds "$W" "$NEXUS_PUSH_PASSWORD" || vks_holds "$W" "$NEXUS_PULL_PASSWORD"; then W="(withheld: it quotes a password)"; fi
+  printf 'FAILED: Nexus refused %s %s (HTTP %s): %s\n' "$1" "$3" "$C" "$(printf '%s' "$W" | tr -s '\n' ' ' | cut -c1-300)"
+  W=""
   return 1
 }
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
 elif [ -z "${NEXUS_ADMIN_PASSWORD:-}" ] || [ -z "${NEXUS_PUSH_PASSWORD:-}" ] || [ -z "${NEXUS_PULL_PASSWORD:-}" ]; then
   echo "STOPPED: type the three passwords first (the line above)"
+elif [ ! -s "$NEXUS_CA" ]; then
+  echo "MISSING: $NEXUS_CA (step 7)"
 elif T="$(umask 077 && mktemp -d)"; then
-  printf 'user = "admin:%s"\n' "$(printf '%s' "$NEXUS_ADMIN_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')" > "$T/admin.cfg"
+  printf 'user = "admin:%s"\n' "$(vks_esc "$NEXUS_ADMIN_PASSWORD")" > "$T/admin.cfg"
   if vks_nx -o /dev/null "$U/repositories/docker/hosted/$NEXUS_REPO" 2>/dev/null; then
     echo "repository $NEXUS_REPO: exists"
   else
@@ -1366,21 +1393,26 @@ $U = "https://$H/service/rest/v1"
 $V = "nx-repository-view-docker-$NEXUS_REPO"
 $T = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName())
 $OutputEncoding = New-Object Text.UTF8Encoding $false
+function vks_esc($s) { "$s".Replace('\', '\\').Replace('"', '\"') }
+function vks_holds($t, $s) { $s -and ($t.Contains("$s") -or $t.Contains((vks_esc $s))) }
+function vks_plain($s) { [Net.NetworkCredential]::new('', $s).Password }
 function vks_nx { $input | curl.exe -fsS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV @args }
 function vks_send($m, $ct, $path) {
   Remove-Item -Force -ErrorAction SilentlyContinue "$T\answer"
   $h = $input | curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV -X $m -H "Content-Type: $ct" -d '@-' -o "$T\answer" -D - --suppress-connect-headers "$U/$path" | Out-String
-  $c = if ($h -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
-  if ($c -notlike '2*') {
-    $a = ''; if (Test-Path "$T\answer") { $a = [IO.File]::ReadAllText("$T\answer") -replace '\s+', ' ' }
-    "FAILED: Nexus refused $m $path (HTTP $c): $($a.Substring(0, [Math]::Min(300, $a.Length)))"
+  $c = if ($h -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
+  if (-not $c) { "FAILED: Nexus did not answer $m $path (see the error above)" } elseif ($c -notlike '2*') {
+    $w = ''; if (Test-Path "$T\answer") { $w = [IO.File]::ReadAllText("$T\answer") }
+    if ((vks_holds $w $A) -or (vks_holds $w (vks_plain $NEXUS_PUSH_PASSWORD)) -or (vks_holds $w (vks_plain $NEXUS_PULL_PASSWORD))) { $w = '(withheld: it quotes a password)' }
+    $w = $w -replace '\s+', ' '
+    "FAILED: Nexus refused $m $path (HTTP $c): $($w.Substring(0, [Math]::Min(300, $w.Length)))"
   }
 }
-if (-not $NEXUS_ADMIN_PASSWORD -or -not $NEXUS_PUSH_PASSWORD -or -not $NEXUS_PULL_PASSWORD -or $NEXUS_PUSH_PASSWORD.Length -eq 0 -or $NEXUS_PULL_PASSWORD.Length -eq 0) { "STOPPED: type the three passwords first (the lines above)" } else {
+if (-not $NEXUS_ADMIN_PASSWORD -or -not $NEXUS_PUSH_PASSWORD -or -not $NEXUS_PULL_PASSWORD -or $NEXUS_PUSH_PASSWORD.Length -eq 0 -or $NEXUS_PULL_PASSWORD.Length -eq 0) { "STOPPED: type the three passwords first (the lines above)" } elseif (-not (Test-Path $NEXUS_CA)) { "MISSING: $NEXUS_CA (step 7)" } else {
   New-Item -ItemType Directory -Path $T | Out-Null
   try {
     $A = [Net.NetworkCredential]::new('', $NEXUS_ADMIN_PASSWORD).Password
-    [IO.File]::WriteAllText("$T\admin.cfg", "user = `"admin:$($A.Replace('\', '\\').Replace('"', '\"'))`"`n")
+    [IO.File]::WriteAllText("$T\admin.cfg", "user = `"admin:$(vks_esc $A)`"`n")
     vks_nx -o "$T\r.json" "$U/repositories/docker/hosted/$NEXUS_REPO" 2>$null
     if ($LASTEXITCODE -eq 0) { "repository ${NEXUS_REPO}: exists" } else {
       $F = @{ name = $NEXUS_REPO; online = $true
@@ -1433,7 +1465,11 @@ with `read` and `browse`.
 - `FAILED: Nexus refused POST repositories/docker/hosted (HTTP 400): <reason>`: `NEXUS_REPO` holds
   characters other than letters, digits, `-`, `_` and `.`, or another reason Nexus names.
 - Another `FAILED: Nexus refused …` (at a role or a user): the reason after the colon is Nexus's
-  (`HTTP 000` with a `curl:` line above it: Nexus did not answer); fix it and run the block again.
+  (`(withheld: …)` when it quotes a password you typed); fix it and run both blocks again.
+- `FAILED: Nexus did not answer …`: the `curl:` line above it says why; run both blocks again once
+  Nexus answers (step 6).
+- `MISSING: …nexus-ca.pem`, `SSL certificate problem` or `curl: (60)`: run step 7, then both blocks
+  again.
 - `repository:` with `pathEnabled` `null`: the repository was made without path-based routing (for
   example in the web page). Delete it in **Settings** → **Repositories** and run this block again.
 
