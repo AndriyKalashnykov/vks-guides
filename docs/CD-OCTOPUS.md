@@ -432,8 +432,12 @@ function api { curl.exe -sS --connect-timeout 20 --max-time 30 --ssl-no-revoke -
 function hc($T) { if ($T -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' } }
 function body($O) { [IO.File]::WriteAllText("$CD_DIR\body.json", ($O | ConvertTo-Json -Compress)) }
 New-Item -ItemType Directory -Force -Path $CD_DIR | Out-Null
-icacls $CD_DIR /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" | Out-Null
-if (-not $GITEA_PASSWORD -or $GITEA_PASSWORD.Length -eq 0) {
+$global:LASTEXITCODE = $null
+$ME = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls $CD_DIR /inheritance:r /grant:r "*${ME}:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  "FAILED: $CD_DIR could not be made private (see the error above); nothing changed in Gitea"
+} elseif (-not $GITEA_PASSWORD -or $GITEA_PASSWORD.Length -eq 0) {
   "STOPPED: type gitea-admin's password first (the line above)"
 } elseif (-not (Test-Path "$HOME\gitea-ca.pem") -or (Get-Item "$HOME\gitea-ca.pem").Length -eq 0) {
   "MISSING: $HOME\gitea-ca.pem (GITEA.md, Over HTTPS, 4.)"
@@ -504,6 +508,7 @@ kept` (`token …: saved` on another machine, which has no token files yet; Gite
 **If not:**
 - `FAILED: Gitea did not accept …`: the password or `GITEA_ADDRESS` is wrong, or this machine does not
   trust Gitea's CA (`curl --cacert ~/gitea-ca.pem https://<GITEA_ADDRESS>` says why).
+- `FAILED: … could not be made private` (Windows): the error from icacls above it says why.
 - `deployments.apps "gitea" not found`: `VKS_CLUSTER` is not Gitea's cluster (both ways of GITEA.md
   step 4 run Gitea as the deployment `gitea` in the namespace `gitea`).
 - `FAILED: Gitea made no token for …`: the line above it says why; run the block again.
@@ -907,11 +912,16 @@ $CD_DIR = "$HOME\.config\vks-guides\cd-octopus"
 
 $KS = '--kubeconfig', $SUPERVISOR_KUBECONFIG, '-n', $ARGOCD_NAMESPACE
 New-Item -ItemType Directory -Force -Path $CD_DIR | Out-Null
-icacls $CD_DIR /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" | Out-Null
+$global:LASTEXITCODE = $null
+$ME = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls $CD_DIR /inheritance:r /grant:r "*${ME}:(OI)(CI)F" | Out-Null
+$PRIVATE = $LASTEXITCODE -eq 0
 $IP = kubectl @KS get argocd argocd-1 -o 'jsonpath={.status.externalIP}'
 $global:LASTEXITCODE = $null
 $CRT = kubectl @KS get secret argocd-secret -o 'jsonpath={.data.tls\.crt}'
-if (-not $IP -or $LASTEXITCODE -ne 0 -or -not $CRT) {
+if (-not $PRIVATE) {
+  "FAILED: $CD_DIR could not be made private (see the icacls error above); $CD_DIR\argocd-project.token is as it was"
+} elseif (-not $IP -or $LASTEXITCODE -ne 0 -or -not $CRT) {
   "FAILED: no ArgoCD address or certificate (ARGOCD.md step 1)"
 } else {
   [IO.File]::WriteAllText("$CD_DIR\argocd-server.pem", [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($CRT)))
@@ -995,6 +1005,7 @@ prints the same; the earlier token keeps working until it ends (step 12 removes 
 - `FAILED: no working token`: the new token could not list the project's apps; a `curl:` line above,
   if any, says why; run this again.
 - `FAILED: no temporary folder`: the `mktemp` error above says why; fix it and run this again.
+- `FAILED: … could not be made private` (Windows): the error from icacls above it says why.
 - `FAILED: no ArgoCD address or certificate` under a kubectl error: the error says why (often the
   Supervisor login ended). With no error: the instance is not `Ready` ([ARGOCD.md step
   1](ARGOCD.md#1-check-for-an-argocd-you-have)).
@@ -1793,8 +1804,12 @@ function api { curl.exe -sS --connect-timeout 20 --max-time 30 --ssl-no-revoke -
 function hc($T) { if ($T -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' } }
 function body($O) { [IO.File]::WriteAllText("$CD_DIR\body.json", ($O | ConvertTo-Json -Compress)) }
 New-Item -ItemType Directory -Force -Path $CD_DIR | Out-Null
-icacls $CD_DIR /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" | Out-Null
-if (-not $GITEA_PASSWORD -or $GITEA_PASSWORD.Length -eq 0) {
+$global:LASTEXITCODE = $null
+$ME = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls $CD_DIR /inheritance:r /grant:r "*${ME}:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  "FAILED: $CD_DIR could not be made private (see the error above); nothing changed in Gitea"
+} elseif (-not $GITEA_PASSWORD -or $GITEA_PASSWORD.Length -eq 0) {
   "STOPPED: type gitea-admin's password first (the line above)"
 } elseif (-not (Test-Path "$HOME\gitea-ca.pem") -or (Get-Item "$HOME\gitea-ca.pem").Length -eq 0) {
   "MISSING: $HOME\gitea-ca.pem (GITEA.md, Over HTTPS, 4.)"
@@ -1819,6 +1834,9 @@ Remove-Variable -ErrorAction SilentlyContinue GITEA_PASSWORD
 </details>
 
 **Expect:** `repository app: 201` and three `201` lines (`409` and three `422` lines when run again).
+
+**If not:** `FAILED: … could not be made private` (Windows): the error from icacls above it says
+why; type the password again before you run this again.
 
 Run this for each build, after you changed the app in Gitea and raised the number in `VERSION` (a
 version can be pushed to Nexus only once). It runs the Task once (a TaskRun) on the repository `app`,

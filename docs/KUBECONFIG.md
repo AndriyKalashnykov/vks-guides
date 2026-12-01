@@ -139,15 +139,23 @@ chmod 600 "$HANDOUT" && ls -l "$HANDOUT"
 ```powershell
 $HANDOUT = "$HOME\.kube\my-vks-cluster-cicd-account.kubeconfig"
 
-icacls $HANDOUT /inheritance:r /grant:r "${env:USERNAME}:F"
-icacls $HANDOUT
+$global:LASTEXITCODE = $null
+$ME = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls $HANDOUT /inheritance:r /grant:r "*${ME}:F"
+if ($LASTEXITCODE -ne 0) {
+  "FAILED: $HANDOUT could not be made private (see the error above); do not use it yet"
+} else {
+  icacls $HANDOUT
+}
 ```
 
 **Expect:** `-rw-------` and your user (Windows: `processed file: …`, `Successfully processed 1
 files`, then only your user with `(F)`).
 
-**If not:** `No such file` (Windows: `The system cannot find the file specified`): set `HANDOUT` to
-the saved file.
+**If not:**
+- `No such file` (Windows: `The system cannot find the file specified`, then `FAILED: …`): set
+  `HANDOUT` to the saved file.
+- `FAILED: … could not be made private` (Windows) under another error: the error from icacls says why.
 
 A file that runs `vcf` needs the [VCF CLI](VCF.md) on the person's machine; one that runs
 kubelogin needs [kubelogin](PREREQS.md#kubelogin-optional).
