@@ -1211,11 +1211,12 @@ mkdir -p "$TEKTON_DIR"
 printf '{"who": "Tekton Triggers"}\n' > "$TEKTON_DIR/request.json"
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
-elif ! R="$(curl -fsS --connect-timeout 20 -H 'Content-Type: application/json' --data-binary "@$TEKTON_DIR/request.json" http://localhost:8180)"; then
+elif ! R="$(curl -sS --connect-timeout 20 -H 'Content-Type: application/json' --data-binary "@$TEKTON_DIR/request.json" http://localhost:8180)"; then
   echo "FAILED: the EventListener did not accept the request"
+elif ! ID="$(printf '%s\n' "$R" | jq -er '.eventID' 2>/dev/null)"; then
+  printf 'FAILED: the EventListener refused the request: %s\n' "$R"
 else
-  echo "$R"
-  ID="$(printf '%s' "$R" | jq -r '.eventID')"
+  printf '%s\n' "$R"
   PR=""; S="Unknown"
   for i in $(seq 60); do
     PR="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n tekton-demo get pipelineruns -l "triggers.tekton.dev/triggers-eventid=$ID" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
@@ -1245,12 +1246,16 @@ $TEKTON_DIR = "$HOME\.config\vks-guides\tekton"
 New-Item -ItemType Directory -Force -Path $TEKTON_DIR | Out-Null
 [IO.File]::WriteAllText("$TEKTON_DIR\request.json", '{"who": "Tekton Triggers"}')
 $global:LASTEXITCODE = $null
-$R = curl.exe -fsS --connect-timeout 20 -H 'Content-Type: application/json' --data-binary "@$TEKTON_DIR\request.json" http://localhost:8180
-if ($LASTEXITCODE -ne 0) {
+$R = curl.exe -sS --connect-timeout 20 -H 'Content-Type: application/json' --data-binary "@$TEKTON_DIR\request.json" http://localhost:8180
+$RC = $LASTEXITCODE
+$ID = $null
+if ($RC -eq 0) { try { $ID = (ConvertFrom-Json ($R -join '') -ErrorAction Stop).eventID } catch { $ID = $null } }
+if ($RC -ne 0) {
   "FAILED: the EventListener did not accept the request"
+} elseif (-not $ID) {
+  "FAILED: the EventListener refused the request: $($R -join ' ')"
 } else {
   $R
-  $ID = (ConvertFrom-Json ($R -join '')).eventID
   $PR = $null; $S = 'Unknown'
   foreach ($i in 1..60) {
     $PR = kubectl --kubeconfig $VKS_KUBECONFIG -n tekton-demo get pipelineruns -l "triggers.tekton.dev/triggers-eventid=$ID" -o jsonpath='{.items[0].metadata.name}' 2>$null
@@ -1275,6 +1280,8 @@ if ($LASTEXITCODE -ne 0) {
 **If not:**
 - `FAILED: the EventListener did not accept the request`: the port-forward is not running; start it
   again.
+- `FAILED: the EventListener refused the request: <its answer>`: the answer is the EventListener's;
+  `kubectl --kubeconfig <the VKS kubeconfig> -n tekton-demo logs deployment/el-hello` says more.
 - `FAILED: no PipelineRun was started`: `kubectl --kubeconfig <the VKS kubeconfig> -n tekton-demo
   logs deployment/el-hello` says why.
 - `SUCCEEDED False`: see step 4's **If not**.
