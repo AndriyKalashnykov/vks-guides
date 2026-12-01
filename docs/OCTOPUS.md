@@ -1617,7 +1617,7 @@ OCTOPUS_CA="$HOME/octopus-ca.pem"
 vks_kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n octopus "$@"; }
 vks_api() { curl -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" -H 'Content-Type: application/json' "$@"; }
 vks_has() { J="$(vks_api -f "$U/Spaces-1/$1/all")" && printf '%s\n' "$J" | jq -r --arg n "$2" 'if type == "array" then any(.[]; .Name == $n) else empty end' 2>/dev/null; }
-vks_split() { printf '%s\n' "$2" | LC_ALL=C awk -v w="$1" 'b == 0 && /^HTTP\// { c = $2; h = 1 } h { sub(/\r$/, ""); if ($0 == "") h = 0; next } { b = 1; if (w == "body") print } END { if (w == "code") print c }'; }
+vks_code() { LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' "$T/h" 2>/dev/null | tail -n 1; rm -f "$T/h"; }
 vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
 vks_why() {
@@ -1653,11 +1653,12 @@ elif T="$(umask 077 && mktemp -d)"; then
       case "$(vks_has environments "$E")" in
         true) echo "environment $E: exists" ;;
         false)
-          R="$(jq -nc --arg n "$E" '{Name: $n}' | vks_api -D - --suppress-connect-headers --data-binary @- "$U/Spaces-1/environments")"
-          if vks_split body "$R" | jq -e '.Name' >/dev/null 2>&1; then
-            vks_split body "$R" | jq -r '"environment \(.Name): created"'
+          R="$(jq -nc --arg n "$E" '{Name: $n}' | vks_api -D "$T/h" --suppress-connect-headers --data-binary @- "$U/Spaces-1/environments")"
+          C="$(vks_code)"
+          if printf '%s\n' "$R" | jq -e '.Name' >/dev/null 2>&1; then
+            printf '%s\n' "$R" | jq -r '"environment \(.Name): created"'
           else
-            ALL=no; printf 'FAILED: environment %s not created: %s\n' "$E" "$(vks_why "$(vks_split code "$R")" "$(vks_split body "$R")")"
+            ALL=no; printf 'FAILED: environment %s not created: %s\n' "$E" "$(vks_why "$C" "$R")"
           fi ;;
         *) ALL=no; echo "FAILED: cannot read the environments (see the error above); environment $E not created"; break ;;
       esac
@@ -1671,11 +1672,12 @@ elif T="$(umask 077 && mktemp -d)"; then
                 {Name: "dev", AutomaticDeploymentTargets: [$e.dev], OptionalDeploymentTargets: [], MinimumEnvironmentsBeforePromotion: 0},
                 {Name: "test", AutomaticDeploymentTargets: [], OptionalDeploymentTargets: [$e.test], MinimumEnvironmentsBeforePromotion: 0},
                 {Name: "prod", AutomaticDeploymentTargets: [], OptionalDeploymentTargets: [$e.prod], MinimumEnvironmentsBeforePromotion: 0}]}' \
-              | vks_api -D - --suppress-connect-headers --data-binary @- "$U/Spaces-1/lifecycles")"
-            if vks_split body "$R" | jq -e '.Name' >/dev/null 2>&1; then
-              vks_split body "$R" | jq -r '"lifecycle \(.Name): created, phases " + ([.Phases[].Name] | join(","))'
+              | vks_api -D "$T/h" --suppress-connect-headers --data-binary @- "$U/Spaces-1/lifecycles")"
+            C="$(vks_code)"
+            if printf '%s\n' "$R" | jq -e '.Name' >/dev/null 2>&1; then
+              printf '%s\n' "$R" | jq -r '"lifecycle \(.Name): created, phases " + ([.Phases[].Name] | join(","))'
             else
-              printf 'FAILED: lifecycle dev-test-prod not created: %s\n' "$(vks_why "$(vks_split code "$R")" "$(vks_split body "$R")")"
+              printf 'FAILED: lifecycle dev-test-prod not created: %s\n' "$(vks_why "$C" "$R")"
             fi
           else
             echo "FAILED: cannot read the environments (see the error above); lifecycle not created"
@@ -1716,7 +1718,8 @@ $T = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName())
 function vks_curl { curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -b "$T\jar" -K "$T\csrf.cfg" -H 'Content-Type: application/json' @args }
 function vks_api($path, $body) {
   [IO.File]::WriteAllText("$T\body.json", $body)
-  vks_split (vks_curl '-D' '-' '--suppress-connect-headers' '--data-binary' "@$T\body.json" "$U/$path" | Out-String)
+  $r = (vks_curl '-D' "$T\h" '--suppress-connect-headers' '--data-binary' "@$T\body.json" "$U/$path" | Out-String).Trim()
+  @{ code = vks_code; body = $r }
 }
 function vks_all($path) {
   $global:LASTEXITCODE = $null
@@ -1727,13 +1730,9 @@ function vks_has($path, $n) {
   $raw = vks_all $path
   if ($raw) { try { "$(@(ConvertFrom-Json $raw -ErrorAction Stop | ForEach-Object { $_ } | Where-Object { $_.Name -eq $n }).Count -gt 0)" } catch { '' } }
 }
-function vks_split($raw) {
-  $c = ''; $h = $false; $b = @()
-  foreach ($l in ("$raw" -split '\r?\n')) {
-    if ($b.Count -eq 0 -and $l -match '^HTTP/\S+ (\d{3})') { $c = $Matches[1]; $h = $true }
-    if ($h) { if ($l -eq '') { $h = $false } } else { $b += $l }
-  }
-  @{ code = $c; body = ($b -join "`n").Trim() }
+function vks_code {
+  $h = ''; if (Test-Path "$T\h") { $h = [IO.File]::ReadAllText("$T\h"); Remove-Item -Force "$T\h" }
+  if ($h -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
 }
 function vks_esc($s) { "$s".Replace('\', '\\').Replace('"', '\"') }
 function vks_holds($t, $s) { $s -and ($t.Contains("$s") -or $t.Contains((vks_esc $s))) }
@@ -1802,7 +1801,10 @@ dev-test-prod: created, phases dev,test,prod` (`exists` when run again).
 - `FAILED: cannot read the environments` or `FAILED: cannot read the lifecycles`: the `curl:` line above,
   if any, says why (without one, Octopus answered something else than a list); run this again.
 - `FAILED: environment … not created: <reason>` or `FAILED: lifecycle dev-test-prod not created: <reason>`:
-  the reason is Octopus's; fix it and run this again.
+  the reason is Octopus's; fix it and run this again. `no answer from Octopus`: the `curl:` line above it
+  says why; run this again.
+- `FAILED: lifecycle dev-test-prod not created: an environment is missing`: the `FAILED:` line above it
+  names the environment; fix that and run this again.
 
 ## 11. Trust Nexus and add it as a Docker feed (optional)
 

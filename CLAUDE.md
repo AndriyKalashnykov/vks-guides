@@ -162,7 +162,8 @@ blocks; there is nothing to build.
 - In a new or changed block, a REST call whose refusal the reader must act on does not use `curl -f`,
   which drops the server's reason: judge it by the response body and print `FAILED: …` with the reason via
   `printf`, never `echo` (zsh's echo eats backslashes) (CD-OCTOPUS step 9). Where a body does not prove
-  success, judge the status line: `-D - --suppress-connect-headers`, the last `HTTP/` line (NEXUS step 8;
+  success, judge the status line: `-D <file in a 0700 folder> --suppress-connect-headers` (`-D -` only with the body in
+  `-o <file>`: a chunked answer's trailers come after the body), the last `HTTP/` line (NEXUS step 8;
   OCTOPUS step 9, with the CSRF cookie), not `-w`: Windows curl 8.8.0 loses its status on an ECDSA chain. The
   `FAILED: …` line names the HTTP status, so that a refusal with an empty body still says something. A reason
   that quotes a password the block holds is withheld (`vks_holds`: NEXUS steps 8 and 9, OCTOPUS steps 9 and 10,
