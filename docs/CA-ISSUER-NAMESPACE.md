@@ -1,8 +1,5 @@
 # Sign certificates with your own CA in one vSphere Namespace
 
-Option C of three ways to get certificates. It cannot serve an app in a VKS cluster:
-[CERTIFICATES.md](CERTIFICATES.md) helps you choose.
-
 This guide keeps a CA (certificate authority) in one vSphere Namespace, so that the apps of that
 namespace get TLS server certificates signed by it. The Supervisor runs cert-manager itself (in
 `vmware-system-cert-manager`): nothing is installed. You make an intermediate CA from your root CA
@@ -13,14 +10,21 @@ with no IP address, but only clients can check that: OpenSSL, Go, Java and GnuTL
 outside the zone (tested, with only the root CA trusted); Java and GnuTLS do not check the limit to
 TLS servers; Windows and browsers were not tested. Clients trust your root CA. The root CA's
 key never goes to the Supervisor. The certificates are Secrets in the vSphere Namespace on the
-Supervisor: an app that runs in that namespace reads them; an app inside a VKS cluster does not see
-them. Words: [GLOSSARY.md](GLOSSARY.md).
+Supervisor: an app that runs in that namespace (tested with a vSphere Pod) reads them; an app inside
+a VKS cluster does not see them. Words: [GLOSSARY.md](GLOSSARY.md).
+
+Option C of three ways to get certificates. It is not for an app in a VKS cluster, Harbor or ArgoCD:
+[CERTIFICATES.md](CERTIFICATES.md) helps you choose.
 
 What you accept with it:
 
-- every user with the **Can edit** (Namespaces Edit) or **Owner** (Namespaces Owner) role on the namespace can read
-  the intermediate CA's key, and so sign certificates for any name in your apps' zone: the people
-  of that namespace are who you trust with that zone;
+- every user with the **Can edit** (Namespaces Edit) or **Owner** (Namespaces Owner) role on the
+  namespace, and the vSphere administrator, can read the intermediate CA's key, and so sign
+  certificates for any name in your apps' zone: they are who you trust with that zone. **Can view**
+  users cannot read it. Not tested: Supervisor backups;
+- a user who copied the intermediate CA's key can sign until that intermediate CA ends, also after
+  you take their role away and after step 8; to stop it earlier, clients must stop trusting your
+  root CA;
 - nothing revokes a certificate it signed, unless you run a revocation service yourself: a
   certificate stays valid until it expires.
 
@@ -53,11 +57,11 @@ The steps:
 1. [Check what you may do in the namespace](#1-check-what-you-may-do-in-the-namespace) (a user of the namespace)
 2. [Make a root CA (only if you have none)](#2-make-a-root-ca-only-if-you-have-none) (the CA's owner, on their machine)
 3. [Make the namespace's intermediate CA](#3-make-the-namespaces-intermediate-ca) (the CA's owner, on their machine)
-4. [Put the intermediate CA in the namespace and create the Issuer](#4-put-the-intermediate-ca-in-the-namespace-and-create-the-issuer) (a user of the namespace)
+4. [Put the intermediate CA in the namespace and create the Issuer](#4-put-the-intermediate-ca-in-the-namespace-and-create-the-issuer) (the CA's owner, logged in as a user of the namespace)
 5. [Check the Issuer](#5-check-the-issuer) (a user of the namespace)
 6. [Request a certificate for an app](#6-request-a-certificate-for-an-app) (a user of the namespace)
 7. [Make the clients trust your root CA](#7-make-the-clients-trust-your-root-ca) (each person, once)
-8. [Replace the intermediate CA before it ends](#8-replace-the-intermediate-ca-before-it-ends) (the CA's owner and a user of the namespace)
+8. [Replace the intermediate CA before it ends](#8-replace-the-intermediate-ca-before-it-ends) (the CA's owner and a user of the namespace, on one machine)
 
 ## Prerequisites
 
@@ -71,8 +75,8 @@ The steps:
 - for step 8 only: [cmctl](https://cert-manager.io/docs/reference/cmctl/#installation), the
   cert-manager command line, and [jq](PREREQS.md);
 - the DNS zone of the namespace's apps (in this guide `apps.example.com`), never a zone that
-  holds the name of vCenter, the Supervisor, Harbor or ArgoCD: every user with **Namespaces Edit** can
-  sign any name in it;
+  holds the name of vCenter, the Supervisor, Harbor, ArgoCD or your identity provider: every user
+  with **Namespaces Edit** or **Namespaces Owner** can sign any name in it;
 - your organization's root CA, or step 2 to make one: its key for steps 3 and 8, its certificate
   for steps 3, 4, 5 and 8.
 
@@ -167,7 +171,7 @@ certificates (`serverAuth`), only for names under `APPS_ZONE`, for no IPv4 or IP
 URI and no e-mail address, and no further CA (`pathlen:0`). It writes `intermediate.crt` and
 `intermediate.key` to `CA_DIR`, and changes nothing on the Supervisor. You then have the CA to put
 in the namespace in step 4. Set `VSPHERE_NAMESPACE`, `APPS_ZONE` to your apps' DNS zone (never a zone
-that holds the name of vCenter, the Supervisor, Harbor or ArgoCD),
+that holds the name of vCenter, the Supervisor, Harbor, ArgoCD or your identity provider),
 `ROOT_CRT` and `ROOT_KEY` to your root CA's files, `CA_DIR` to a new folder (step 8 uses another
 one), and `DAYS` to how many days it is valid (no longer than the root CA).
 
@@ -226,15 +230,16 @@ fi
 
 ## 4. Put the intermediate CA in the namespace and create the Issuer
 
-Run this once, after step 3, so that cert-manager can sign the namespace's certificates. It puts
-the intermediate CA's key, and its certificate followed by your root CA's, in a Secret of type
+Run this once, after step 3, so that cert-manager can sign the namespace's certificates. Run it on
+the machine where step 3 ran: on another machine, a copy of `intermediate.key` stays behind. It
+puts the intermediate CA's key, and its certificate followed by your root CA's, in a Secret of type
 `kubernetes.io/tls` named `ISSUER_NAME`, creates the Issuer of kind CA with the same name, and then
 deletes `intermediate.key` from your machine: from then on the key is only on the Supervisor, in
-that Secret, which every **Namespaces Edit** and **Namespaces Owner** user of the namespace can
-read. A Secret of that name that is there already is not replaced. You then have an Issuer that
-signs certificates in the namespace, and each certificate's Secret names your root CA in
-`ca.crt`. Set `VSPHERE_NAMESPACE`, `SUPERVISOR_CONTEXT`, `ROOT_CRT`, `CA_DIR` as in step 3 and
-`ISSUER_NAME`.
+that Secret, which every **Namespaces Edit** and **Namespaces Owner** user of the namespace and the
+vSphere administrator can read (Supervisor backups: not tested). A Secret of that name that is
+there already is not replaced. You then have an Issuer that signs certificates in the namespace,
+and each certificate's Secret names your root CA in `ca.crt`. Set `VSPHERE_NAMESPACE`,
+`SUPERVISOR_CONTEXT`, `ROOT_CRT`, `CA_DIR` as in step 3 and `ISSUER_NAME`.
 
 <details>
 <summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
@@ -528,7 +533,7 @@ issuers. Run step 5 again: it checks with the new intermediate CA.
   - `Unauthorized`: run [Renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login),
     then run the block again.
   - `Forbidden`: your user may not read or renew Certificates in this namespace; ask a vCenter
-    administrator for the **Namespaces Edit** role
+    administrator for the **Namespaces Edit** or **Namespaces Owner** role
     ([NAMESPACE.md step 4](NAMESPACE.md#4-give-users-a-role)).
   - `NotFound`: that Certificate was deleted meanwhile; run the block again.
 
