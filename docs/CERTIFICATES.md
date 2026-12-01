@@ -151,6 +151,14 @@ the zone. A copied key works until the intermediate CA ends. Steps:
   cert-manager does not check the limits; only clients can. OpenSSL, Go, Java and GnuTLS refuse a
   DNS name outside the zone (tested, with only the root CA trusted); Java and GnuTLS do not check
   the limit to TLS servers; Windows and browsers were not tested.
+- **A zone of its own for each option and namespace.** Give option A, option B, and each vSphere
+  Namespace that uses option C its own zone, never one inside another: for example
+  `k8s.example.com` for option A and `team-a.example.com` for a namespace. A replacement
+  intermediate CA keeps its zone. Where two zones overlap, whoever can use one CA gets names the
+  other one's administrator never granted: with option C, **Can edit** and **Owner** users of that
+  namespace; with option B, those of any vSphere Namespace. Clients accept them for the names both
+  zones hold (tested with OpenSSL and Go). A second root CA does not change that for a client that
+  trusts both.
 - **Trust on the clients.** On each machine whose browser opens the apps, trust the root CA once:
   [USER-IDP-LOGIN.md step
   2](USER-IDP-LOGIN.md#2-trust-the-cas-once-on-the-machine-whose-browser-you-sign-in-with), with
