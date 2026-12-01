@@ -15,15 +15,14 @@ app, and renews it. Words like *ACME*, *Issuer* and *intermediate CA* are in the
 | the certificate is for | the option | why this option |
 |---|---|---|
 | apps in a VKS cluster | **A. Your organization's ACME CA** (recommended; no guide yet) | no CA key is in the cluster; the DNS administrator decides, name by name, who gets a certificate (if your CA accepts only the dns-01 challenge) |
-| apps in every vSphere Namespace of a Supervisor that one team uses (single tenant), not in a VKS cluster | **B. The CA Cluster Issuer service** (no guide yet) | one Supervisor service signs for all vSphere Namespaces; every user with **Can edit** or **Owner** on any of them gets any certificate they ask for |
+| apps in every vSphere Namespace of a Supervisor that one team uses (single tenant), not in a VKS cluster | **B. The CA Cluster Issuer service**: [CA-CLUSTERISSUER.md](CA-CLUSTERISSUER.md) | one Supervisor service signs for all vSphere Namespaces; every user with **Can edit** or **Owner** on any of them gets any certificate they ask for |
 | apps that run in one vSphere Namespace, not in a VKS cluster | **C. A CA in the vSphere Namespace**: [CA-ISSUER-NAMESPACE.md](CA-ISSUER-NAMESPACE.md) | nothing to install; the CA key is readable by the users with **Can edit** or **Owner** on that namespace and the vSphere administrator |
 | Harbor | none of the three: [HARBOR.md step 13](HARBOR.md#13-use-your-organizations-certificate-optional) | Harbor takes certificate files from your certificate team |
 | the web page of ArgoCD, vCenter or the Supervisor | none of the three | not covered by these guides yet |
 
-Options A and B have no guide yet. For A, ask your certificate team whether they run an ACME CA
-that accepts only the dns-01 challenge. Do not use B or C instead for apps in a VKS cluster: their
-certificates are Secrets on the Supervisor, which an app in a VKS cluster does not see. Do not
-install the CA Cluster Issuer service from this page.
+Option A has no guide yet: ask your certificate team whether they run an ACME CA that accepts only
+the dns-01 challenge. Do not use B or C instead for apps in a VKS cluster: their certificates are
+Secrets on the Supervisor, which an app in a VKS cluster does not see.
 
 For Keycloak, Nexus, Gitea and Octopus you need no option: [KEYCLOAK-VKS.md](KEYCLOAK-VKS.md),
 [NEXUS.md](NEXUS.md), [GITEA.md](GITEA.md) (its optional HTTPS step) and [OCTOPUS.md](OCTOPUS.md)
@@ -32,7 +31,7 @@ them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/certificates/which-certificate-dark.svg">
-  <img src="img/certificates/which-certificate-light.svg" width="1200" alt="A chart for vCenter administrators that picks the way to get certificates for apps. Find the row of the place your app runs in. A, recommended, no guide yet: apps in a VKS cluster use your organization's ACME CA; each app namespace has a DNS key and gets only the names the DNS administrator granted to that key, if your CA accepts only the dns-01 challenge; the CA key is on the CA server, never in the cluster; you run an ACME CA, a DNS server that takes signed updates and the cert-manager add-on. B, single tenant only, no guide yet: apps in every vSphere Namespace of a Supervisor, not in VKS clusters, use the CA Cluster Issuer service; every Can edit or Owner user of any vSphere Namespace gets any name they ask for, and only clients refuse a name outside the zone; the CA key is on the Supervisor and in vCenter's record of the service; you run one Supervisor service, and the key of your root CA is kept offline. C, one vSphere Namespace: apps that run in it, not in VKS clusters, use a CA in that namespace; every Can edit or Owner user there gets any name they ask for, and only clients refuse a name outside the zone; the CA key is in a Secret that they and the vSphere administrator can read and Can view users cannot; nothing is installed, and the key of your root CA is kept offline. Harbor, ArgoCD, vCenter and the Supervisor use none of the three; Harbor takes certificate files from your certificate team, the others are not covered by these guides yet. A band shows the order of trust: the root CA, whose key is kept off every server, signs the intermediate CA, which signs the app's certificate. Three boxes say: trust the root CA on each client, never the intermediate CA; only clients can check the limits of the intermediate CA, cert-manager does not; expect no way to take a certificate back, so it works until it ends. Footnotes say who can read the DNS keys of option A, that a refused request can hold up others, and which clients were tested.">
+  <img src="img/certificates/which-certificate-light.svg" width="1200" alt="A chart for vCenter administrators that picks the way to get certificates for apps. Find the row of the place your app runs in. A, recommended, no guide yet: apps in a VKS cluster use your organization's ACME CA; each app namespace has a DNS key and gets only the names the DNS administrator granted to that key, if your CA accepts only the dns-01 challenge; the CA key is on the CA server, never in the cluster; you run an ACME CA, a DNS server that takes signed updates and the cert-manager add-on. B, single tenant only: apps in every vSphere Namespace of a Supervisor, not in VKS clusters, use the CA Cluster Issuer service; every Can edit or Owner user of any vSphere Namespace gets any name they ask for, and only clients refuse a name outside the zone; the CA key is on the Supervisor and in vCenter's record of the service; you run one Supervisor service, and the key of your root CA is kept offline. C, one vSphere Namespace: apps that run in it, not in VKS clusters, use a CA in that namespace; every Can edit or Owner user there gets any name they ask for, and only clients refuse a name outside the zone; the CA key is in a Secret that they and the vSphere administrator can read and Can view users cannot; nothing is installed, and the key of your root CA is kept offline. Harbor, ArgoCD, vCenter and the Supervisor use none of the three; Harbor takes certificate files from your certificate team, the others are not covered by these guides yet. A band shows the order of trust: the root CA, whose key is kept off every server, signs the intermediate CA, which signs the app's certificate. Three boxes say: trust the root CA on each client, never the intermediate CA; only clients can check the limits of the intermediate CA, cert-manager does not; expect no way to take a certificate back, so it works until it ends. Footnotes say who can read the DNS keys of option A, that a refused request can hold up others, and which clients were tested.">
 </picture>
 
 ## Compare the options
@@ -52,7 +51,7 @@ Three words the table uses:
 | for which names | those granted to the namespace's DNS key | any name they ask for | any name they ask for |
 | what stops other names | the DNS server refuses the key, so the CA does not sign (if your CA accepts only the dns-01 challenge) | only clients: OpenSSL, Go, Java and GnuTLS refuse a name outside the zone (tested); Windows and browsers not tested | only clients, as for B |
 | where the CA key is | on your CA server, not in the cluster | on the Supervisor, and in vCenter's record of the service | in a Secret of the vSphere Namespace |
-| who reads it | your CA's administrators | the vSphere administrator, from vCenter's record. Not tested: users with the **Supervisor Services Install** privilege, vCenter's backups | **Can edit** and **Owner** users of that namespace, and the vSphere administrator; not **Can view**. Not tested: Supervisor backups |
+| who reads it | your CA's administrators | the vSphere administrator, from vCenter's record. Not tested: users with the **Manage Supervisor Services on Supervisors** privilege, vCenter's backups, Supervisor backups | **Can edit** and **Owner** users of that namespace, and the vSphere administrator; not **Can view**. Not tested: Supervisor backups |
 | what you run | an ACME CA, a DNS server that takes signed updates, the cert-manager add-on in the VKS cluster | one Supervisor service; your root CA's key, kept offline | your root CA's key, kept offline |
 | what it needs | a CA that accepts only the dns-01 challenge; a DNS key and granted names for each app namespace | a vSphere administrator; the service file from Broadcom's support portal | a **Can edit** or **Owner** user of the namespace |
 | renewal, taking back | cert-manager renews it while the CA and the DNS server answer; with the CA tested, a certificate works until it ends | cert-manager renews it while the service is installed; nothing takes it back, unless you run a revocation service | cert-manager renews it; nothing takes it back, unless you run a revocation service |
@@ -115,7 +114,8 @@ flowchart LR
 What you accept: none of their requests is refused, also in namespaces made later; vCenter keeps
 the CA key in its record of the service while the service is installed, and backups made then may
 hold it longer (not tested); after an uninstall the certificates cannot renew. After you replace
-the intermediate CA, each certificate must be renewed to be signed by the new one.
+the intermediate CA, each certificate must be renewed to be signed by the new one. Steps:
+[CA-CLUSTERISSUER.md](CA-CLUSTERISSUER.md).
 
 ## C. A CA in the vSphere Namespace
 
@@ -145,8 +145,8 @@ the zone. A copied key works until the intermediate CA ends. Steps:
   the root CA's certificate, never the intermediate CA: Java, when it trusts the intermediate CA
   itself, checks none of its limits.
 - **The intermediate CA's limits.** Make it valid only for TLS server certificates, for names
-  under your apps' zone, for no IP address, and unable to sign a further CA (option C's guide
-  does); ask for the same limits on the intermediate CA of your ACME CA. Never use a zone that
+  under your apps' zone, for no IP address, and unable to sign a further CA (the guides of options B
+  and C do); ask for the same limits on the intermediate CA of your ACME CA. Never use a zone that
   holds the name of vCenter, the Supervisor, Harbor, ArgoCD or your identity provider.
   cert-manager does not check the limits; only clients can. OpenSSL, Go, Java and GnuTLS refuse a
   DNS name outside the zone (tested, with only the root CA trusted); Java and GnuTLS do not check

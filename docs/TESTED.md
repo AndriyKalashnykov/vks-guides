@@ -87,12 +87,13 @@ Group page: [Operations and observability](OPERATE.md).
 
 | guide | Ubuntu (bash) | AlmaLinux 10 (bash) | Photon OS 5 (bash) | Arch Linux (bash) | Windows Server 2025 (PowerShell 5.1) | WSL 2 Ubuntu on Windows Server 2025 (bash, as root) |
 |---|---|---|---|---|---|---|
+| [Sign certificates with the CA Cluster Issuer service](CA-CLUSTERISSUER.md) | part | part | part | — | n/a | part |
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | ✅ | — | ✅ | — | n/a | part |
 | [Headlamp](HEADLAMP.md) | ✅ | ✅ | ✅ | ✅ | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
 | [Logs and traces in Grafana](OBSERVABILITY.md) | part | part | part | part | — | — |
 
-n/a: CA-ISSUER-NAMESPACE has no PowerShell blocks; on Windows its blocks run in WSL (use the WSL column).
+n/a: CA-CLUSTERISSUER and CA-ISSUER-NAMESPACE have no PowerShell blocks; on Windows their blocks run in WSL (use the WSL column).
 
 Back to [README](../README.md).
