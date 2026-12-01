@@ -76,7 +76,10 @@ The steps:
   cert-manager command line, and [jq](PREREQS.md);
 - the DNS zone of the namespace's apps (in this guide `apps.example.com`), never a zone that
   holds the name of vCenter, the Supervisor, Harbor, ArgoCD or your identity provider: every user
-  with **Namespaces Edit** or **Namespaces Owner** can sign any name in it;
+  with **Namespaces Edit** or **Namespaces Owner** can sign any name in it. It is this namespace's
+  alone: no other namespace's intermediate CA, no ACME CA and no CA Cluster Issuer service uses it,
+  a zone above it or a zone inside it, or clients accept certificates from both CAs for the names
+  the zones share ([CERTIFICATES.md](CERTIFICATES.md#what-all-three-share));
 - your organization's root CA, or step 2 to make one: its key for steps 3 and 8, its certificate
   for steps 3, 4, 5 and 8.
 
@@ -170,8 +173,9 @@ the namespace. It makes an intermediate CA signed by your root CA that may sign 
 certificates (`serverAuth`), only for names under `APPS_ZONE`, for no IPv4 or IPv6 address, no
 URI and no e-mail address, and no further CA (`pathlen:0`). It writes `intermediate.crt` and
 `intermediate.key` to `CA_DIR`, and changes nothing on the Supervisor. You then have the CA to put
-in the namespace in step 4. Set `VSPHERE_NAMESPACE`, `APPS_ZONE` to your apps' DNS zone (never a zone
-that holds the name of vCenter, the Supervisor, Harbor, ArgoCD or your identity provider),
+in the namespace in step 4. Set `VSPHERE_NAMESPACE`, `APPS_ZONE` to your apps' DNS zone (this
+namespace's alone, and never a zone that holds the name of vCenter, the Supervisor, Harbor, ArgoCD or
+your identity provider: Prerequisites),
 `ROOT_CRT` and `ROOT_KEY` to your root CA's files, `CA_DIR` to a new folder (step 8 uses another
 one), and `DAYS` to how many days it is valid (no longer than the root CA).
 
