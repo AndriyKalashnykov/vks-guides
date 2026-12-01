@@ -30,7 +30,10 @@ The words the guides use for where things live, for logins and kubeconfig files,
 | Application, project (ArgoCD) | an Application is one folder of a Git repository that ArgoCD deploys to one place; a project limits what its Applications may take and where they may deploy ([ARGOCD.md](ARGOCD.md)) |
 | root CA | the certificate authority certificate that clients trust; it signs intermediate CAs, and its key is kept off every server ([CA-ISSUER-NAMESPACE.md](CA-ISSUER-NAMESPACE.md)) |
 | intermediate CA | a certificate authority certificate signed by a root CA, used to sign the certificates of apps; a client that trusts the root CA trusts what the intermediate CA signs |
-| name constraints | a part of a CA certificate that lists the names the certificates it signs may hold; OpenSSL and Go refuse a certificate for any other name (tested), other clients were not tested |
-| Issuer (cert-manager) | a cert-manager object in one namespace that signs the certificates asked for there; an Issuer of kind CA signs with a CA key kept in a Secret; a ClusterIssuer does the same for every namespace |
+| name constraints | a part of a CA certificate that lists the names the certificates it signs may hold; OpenSSL, Go, Java and GnuTLS refuse a certificate for any other DNS name (tested, with only the root CA trusted); Java checks none of them when it trusts the intermediate CA itself; Windows and browsers were not tested |
+| Issuer, ClusterIssuer (cert-manager) | a cert-manager object that says where certificates come from: an Issuer for one namespace, a ClusterIssuer for every namespace; of kind CA it signs with a CA key kept in a Secret, of kind ACME it asks an ACME CA |
+| ACME | a protocol by which a program requests certificates from a CA and renews them; the CA gives a certificate only for a name the program proves it controls ([CERTIFICATES.md](CERTIFICATES.md)) |
+| dns-01 challenge | the ACME proof of a name: a TXT record the program writes into the name's DNS zone and the CA reads |
+| DNS key (TSIG key) | a secret shared with a DNS server that signs a change to a zone (a signed update); the DNS administrator decides which names each key may change |
 
 Back to [README](../README.md).

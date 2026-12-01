@@ -1,22 +1,24 @@
 # Sign certificates with your own CA in one vSphere Namespace
 
-Option C of three ways to get certificates ([CERTIFICATES.md](CERTIFICATES.md) helps you choose):
-option A is [ACME](ACME-CERTIFICATES.md), option B is [a ClusterIssuer](CA-CLUSTERISSUER.md).
+Option C of three ways to get certificates. It cannot serve an app in a VKS cluster:
+[CERTIFICATES.md](CERTIFICATES.md) helps you choose.
 
 This guide keeps a CA (certificate authority) in one vSphere Namespace, so that the apps of that
 namespace get TLS server certificates signed by it. The Supervisor runs cert-manager itself (in
 `vmware-system-cert-manager`): nothing is installed. You make an intermediate CA from your root CA
 on your own machine, put only the intermediate CA in the namespace, and create a cert-manager
-Issuer of kind CA there. The Issuer signs any name it is asked for; the intermediate CA is valid
-only for TLS server certificates for names under your apps' DNS zone, with no IP address, so
-clients refuse a certificate for any other name or use. Clients trust your root CA. The root CA's
+Issuer of kind CA there. The Issuer signs any name it is asked for, and cert-manager checks no limit.
+The intermediate CA is valid only for TLS server certificates for names under your apps' DNS zone,
+with no IP address, but only clients can check that: OpenSSL, Go, Java and GnuTLS refuse a DNS name
+outside the zone (tested, with only the root CA trusted); Java and GnuTLS do not check the limit to
+TLS servers; Windows and browsers were not tested. Clients trust your root CA. The root CA's
 key never goes to the Supervisor. The certificates are Secrets in the vSphere Namespace on the
 Supervisor: an app that runs in that namespace reads them; an app inside a VKS cluster does not see
 them. Words: [GLOSSARY.md](GLOSSARY.md).
 
 What you accept with it:
 
-- every user with the **Namespaces Edit** or **Namespaces Owner** role on the namespace can read
+- every user with the **Can edit** (Namespaces Edit) or **Owner** (Namespaces Owner) role on the namespace can read
   the intermediate CA's key, and so sign certificates for any name in your apps' zone: the people
   of that namespace are who you trust with that zone;
 - nothing revokes a certificate it signed, unless you run a revocation service yourself: a
@@ -68,16 +70,18 @@ The steps:
   `PATH="$(brew --prefix openssl@3)/bin:$PATH"`;
 - for step 8 only: [cmctl](https://cert-manager.io/docs/reference/cmctl/#installation), the
   cert-manager command line, and [jq](PREREQS.md);
-- the DNS zone of the namespace's apps (in this guide `apps.example.com`): only names under it get
-  a certificate clients accept;
+- the DNS zone of the namespace's apps (in this guide `apps.example.com`), never a zone that
+  holds the name of vCenter, the Supervisor, Harbor or ArgoCD: every user with **Namespaces Edit** can
+  sign any name in it;
 - your organization's root CA, or step 2 to make one: its key for steps 3 and 8, its certificate
   for steps 3, 4, 5 and 8.
 
-The connections this guide needs, for a firewall (all TCP, besides DNS):
+The connections this guide needs, for a firewall (all TCP):
 
 | from | to | port | for |
 |---|---|---|---|
 | your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl and cmctl (steps 1, 4, 5, 6, 8) |
+| your machine (laptop or jump box) | `github.com`, `release-assets.githubusercontent.com` | 443 | cmctl (step 8 only) |
 
 ## 1. Check what you may do in the namespace
 
@@ -162,7 +166,8 @@ the namespace. It makes an intermediate CA signed by your root CA that may sign 
 certificates (`serverAuth`), only for names under `APPS_ZONE`, for no IPv4 or IPv6 address, no
 URI and no e-mail address, and no further CA (`pathlen:0`). It writes `intermediate.crt` and
 `intermediate.key` to `CA_DIR`, and changes nothing on the Supervisor. You then have the CA to put
-in the namespace in step 4. Set `VSPHERE_NAMESPACE`, `APPS_ZONE` to your apps' DNS zone,
+in the namespace in step 4. Set `VSPHERE_NAMESPACE`, `APPS_ZONE` to your apps' DNS zone (never a zone
+that holds the name of vCenter, the Supervisor, Harbor or ArgoCD),
 `ROOT_CRT` and `ROOT_KEY` to your root CA's files, `CA_DIR` to a new folder (step 8 uses another
 one), and `DAYS` to how many days it is valid (no longer than the root CA).
 
@@ -279,12 +284,13 @@ again: `the Secret namespace-ca is there already: not replaced` and
 
 ## 5. Check the Issuer
 
-Run this after step 4, and after step 8, before an app uses the Issuer, to see that clients accept
-the names of your zone and refuse every other name. It asks the Issuer for two test certificates,
+Run this after step 4, and after step 8, before an app uses the Issuer, to see that OpenSSL accepts
+the names of your zone and refuses a name outside it (other clients:
+[CERTIFICATES.md](CERTIFICATES.md#what-all-three-share)). It asks the Issuer for two test certificates,
 one for a name under `APPS_ZONE` and one for `OUTSIDE_NAME`, and checks each, with the intermediate
 CA it came with, against your root CA. The Issuer signs both: only the check shows which one
-clients refuse. At its end it deletes the two test Certificates and their Secrets. You then know
-the chain and the name limits work. Set `OUTSIDE_NAME` to a name outside the zone, for example
+OpenSSL refuses. At its end it deletes the two test Certificates and their Secrets. You then know
+that the chain is right and the intermediate CA limits the names. Set `OUTSIDE_NAME` to a name outside the zone, for example
 your vCenter's.
 
 <details>
@@ -407,8 +413,8 @@ fi
 - `Ready:` with nothing or `False`: read
   `kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" describe certificate my-app`;
   run step 5 to check the Issuer.
-- `APP_HOST` outside your zone: cert-manager still writes a certificate, and clients refuse it
-  (step 5). Use a name under the zone.
+- `APP_HOST` outside your zone: cert-manager still writes a certificate, and clients that check the
+  limits refuse it (step 5). Use a name under the zone.
 
 ## 7. Make the clients trust your root CA
 
@@ -419,7 +425,8 @@ the lines for your OS in
 with `CA_FILE` set to that `root.crt` (on Windows after WSL: `$HOME\root.crt`), and on Linux
 `CA_NAME` and `OLD_NAME` both set to the root CA's name: the text after `CN = ` (or `CN=`) that
 `openssl x509 -in root.crt -noout -subject` prints. Clients trust the root CA, not the
-intermediate CA.
+intermediate CA. Give `root.crt` alone, never `chain.crt`: Java, when it trusts the intermediate CA
+itself, checks none of its limits.
 
 ## 8. Replace the intermediate CA before it ends
 
