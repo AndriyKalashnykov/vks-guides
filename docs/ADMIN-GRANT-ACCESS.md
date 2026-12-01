@@ -951,9 +951,15 @@ Start-Sleep 20; kubectl --kubeconfig $SERVICE_ACCOUNT_KUBECONFIG get namespaces
 - The last command lists namespaces: wait a minute and run it again; if it still does, check that
   `SERVICE_ACCOUNT_NAME` and `SA_NAMESPACE` are what step 1 used.
 - `no such file or directory` on the last line (Windows: `cannot find the file specified`): your copy is gone
-  or has another name. With a `deleted` line above, the deletes did the work. With none, an earlier run did it, or
-  a value at the top of the block is not what step 1 used and the access is still there: set them to step 1's
-  values and run the block again.
+  or has another name, so this check cannot tell. Check that `VKS_CLUSTER` is step 1's, then list the cluster's
+  ServiceAccounts: `kubectl --kubeconfig <admin file> get serviceaccounts -A`. Step 1's ServiceAccount is not
+  in the list: the access is gone. It is there: the access is not fully taken away; set the values at the top to
+  step 1's and run the block again. The command fails: fix its error and list again.
+- `Forbidden` on the last line: the ServiceAccount and its token are still there; set `SA_NAMESPACE` to what
+  step 1 used and run the block again.
+- A `deleted` line names a login that is not step 1's, or `VKS_CLUSTER` was another cluster: that login lost
+  its access. Make it again with its own
+  values, then run this block with step 1's.
 
 ## A personal certificate
 
