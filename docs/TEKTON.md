@@ -1207,15 +1207,20 @@ VKS_CLUSTER="my-vks-cluster"
 VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 TEKTON_DIR="$HOME/.config/vks-guides/tekton"
 
+vks_code() { LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' "$T/h" 2>/dev/null | tail -n 1; rm -f "$T/h"; }
+T=""
 mkdir -p "$TEKTON_DIR"
 printf '{"who": "Tekton Triggers"}\n' > "$TEKTON_DIR/request.json"
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
-elif ! R="$(curl -fsS --connect-timeout 20 -H 'Content-Type: application/json' --data-binary "@$TEKTON_DIR/request.json" http://localhost:8180)"; then
+elif ! T="$(umask 077 && mktemp -d)"; then
+  echo "FAILED: no temporary folder (see the error above)"
+elif ! R="$(curl -sS -D "$T/h" --suppress-connect-headers --connect-timeout 20 -H 'Content-Type: application/json' --data-binary "@$TEKTON_DIR/request.json" http://localhost:8180)"; then
   echo "FAILED: the EventListener did not accept the request"
+elif ! ID="$(printf '%s\n' "$R" | jq -er '.eventID' 2>/dev/null)"; then
+  printf 'FAILED: the EventListener refused the request (HTTP %s): %s\n' "$(vks_code)" "${R:-no reason given}"
 else
-  echo "$R"
-  ID="$(printf '%s' "$R" | jq -r '.eventID')"
+  printf '%s\n' "$R"
   PR=""; S="Unknown"
   for i in $(seq 60); do
     PR="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n tekton-demo get pipelineruns -l "triggers.tekton.dev/triggers-eventid=$ID" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
@@ -1230,6 +1235,7 @@ else
     [ "$S" = True ] && kubectl --kubeconfig "$VKS_KUBECONFIG" -n tekton-demo logs -l "tekton.dev/pipelineRun=$PR,tekton.dev/pipelineTask=second" -c step-show
   fi
 fi
+if [ -n "$T" ]; then rm -rf "$T"; fi
 ```
 
 </details>
@@ -1244,13 +1250,26 @@ $TEKTON_DIR = "$HOME\.config\vks-guides\tekton"
 
 New-Item -ItemType Directory -Force -Path $TEKTON_DIR | Out-Null
 [IO.File]::WriteAllText("$TEKTON_DIR\request.json", '{"who": "Tekton Triggers"}')
+$T = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName())
+function vks_code {
+  $h = ''; if (Test-Path "$T\h") { $h = [IO.File]::ReadAllText("$T\h"); Remove-Item -Force "$T\h" }
+  if ($h -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
+}
+New-Item -ItemType Directory -Path $T | Out-Null
 $global:LASTEXITCODE = $null
-$R = curl.exe -fsS --connect-timeout 20 -H 'Content-Type: application/json' --data-binary "@$TEKTON_DIR\request.json" http://localhost:8180
-if ($LASTEXITCODE -ne 0) {
+try {
+  $R = (curl.exe -sS -D "$T\h" --suppress-connect-headers --connect-timeout 20 -H 'Content-Type: application/json' --data-binary "@$TEKTON_DIR\request.json" http://localhost:8180 | Out-String).Trim()
+  $RC = $LASTEXITCODE
+  $C = vks_code
+} finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $T }
+$ID = $null
+if ($RC -eq 0) { try { $ID = (ConvertFrom-Json $R -ErrorAction Stop).eventID } catch { $ID = $null } }
+if ($RC -ne 0) {
   "FAILED: the EventListener did not accept the request"
+} elseif (-not $ID) {
+  "FAILED: the EventListener refused the request (HTTP $C): $(if ($R) { $R } else { 'no reason given' })"
 } else {
   $R
-  $ID = (ConvertFrom-Json ($R -join '')).eventID
   $PR = $null; $S = 'Unknown'
   foreach ($i in 1..60) {
     $PR = kubectl --kubeconfig $VKS_KUBECONFIG -n tekton-demo get pipelineruns -l "triggers.tekton.dev/triggers-eventid=$ID" -o jsonpath='{.items[0].metadata.name}' 2>$null
@@ -1275,6 +1294,9 @@ if ($LASTEXITCODE -ne 0) {
 **If not:**
 - `FAILED: the EventListener did not accept the request`: the port-forward is not running; start it
   again.
+- `FAILED: no temporary folder`: the `mktemp` error above says why; fix it and run this again.
+- `FAILED: the EventListener refused the request (HTTP …): <its answer>`: the answer is the EventListener's;
+  `kubectl --kubeconfig <the VKS kubeconfig> -n tekton-demo logs deployment/el-hello` says more.
 - `FAILED: no PipelineRun was started`: `kubectl --kubeconfig <the VKS kubeconfig> -n tekton-demo
   logs deployment/el-hello` says why.
 - `SUCCEEDED False`: see step 4's **If not**.
