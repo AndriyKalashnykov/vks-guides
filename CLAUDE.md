@@ -156,6 +156,12 @@ blocks; there is nothing to build.
   the only guard. Never `excluded;URI:.` or `excluded;email:.`: OpenSSL ignores them and Go refuses the whole CA (MEASURED
   2026-11-24, OpenSSL 3.5.5 and Go 1.27.4; reproducer in the lab evidence folder `2026-11-24-nameconstraints`). The CA Secret holds
   intermediate + root, so issued Secrets carry the root as `ca.crt`.
+- A PowerShell block that locks a file or folder grants the user's SID, not `USERNAME`
+  (`*$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)`), with `(OI)(CI)F` on a folder and plain `F` on a
+  file (`(OI)(CI)F` on a file leaves an empty ACL), resets `$global:LASTEXITCODE` before icacls and prints `FAILED: …`
+  before a secret is written or used: a name that does not resolve exits 1332, which `| Out-Null` hides; icacls writes
+  its errors to stderr, so they stay visible. Exit 0 does not remove another account's explicit entry (MEASURED
+  2026-12-01, Windows Server 2025; evidence 2026-12-01-g67 and -g7a).
 - A block that builds an image from files or folders it writes sets their mode (files 644, folders 755):
   the engine copies the mode into the image, and Photon OS 5's login shell runs with umask 0027, so
   nginx-unprivileged answered 403 (MEASURED 2026-11-15, CD-OCTOPUS step 2).
