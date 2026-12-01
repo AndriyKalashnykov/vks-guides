@@ -72,9 +72,15 @@ $KUBECONFIG_FILE = "$HOME\.kube\my-vks-cluster-keycloak-sv.kubeconfig"
 if (-not (Test-Path $KUBECONFIG_FILE -PathType Leaf)) {
   "MISSING: $KUBECONFIG_FILE"
 } else {
-  icacls $KUBECONFIG_FILE /inheritance:r /grant:r "${env:USERNAME}:F" | Out-Null
-  "runs: $(kubectl --kubeconfig $KUBECONFIG_FILE config view -o jsonpath='{.users[0].user.exec.command} {.users[0].user.exec.args[0]}')"
-  "server: $(kubectl --kubeconfig $KUBECONFIG_FILE config view -o jsonpath='{.clusters[0].cluster.server}')"
+  $global:LASTEXITCODE = $null
+  $ME = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  icacls $KUBECONFIG_FILE /inheritance:r /grant:r "*${ME}:F" | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    "FAILED: $KUBECONFIG_FILE could not be made private (see the error above); do not use it yet"
+  } else {
+    "runs: $(kubectl --kubeconfig $KUBECONFIG_FILE config view -o jsonpath='{.users[0].user.exec.command} {.users[0].user.exec.args[0]}')"
+    "server: $(kubectl --kubeconfig $KUBECONFIG_FILE config view -o jsonpath='{.clusters[0].cluster.server}')"
+  }
 }
 ```
 
@@ -89,6 +95,7 @@ if (-not (Test-Path $KUBECONFIG_FILE -PathType Leaf)) {
 - Another program, or another `server:`: do not use the file (a file can run any program); ask your
   administrator.
 - `MISSING: …`: set `KUBECONFIG_FILE` to the saved file.
+- `FAILED: … could not be made private` (Windows): the error from icacls above it says why.
 - A `not found` line for `kubectl` (Windows: `The term 'kubectl' is not recognized`), with empty
   `runs:` and `server:` lines: install [kubectl](KUBECTL.md), then run this again.
 

@@ -120,7 +120,10 @@ $VKS_CLUSTER_NAMESPACE = "team-a"
   $global:LASTEXITCODE = $null
   $VIEW = (kubectl --kubeconfig $KUBECONFIG_FILE config view --minify) -join "`n"
   if ($LASTEXITCODE -ne 0) { "FAILED: kubectl cannot read $KUBECONFIG_FILE (see the error above)"; return }
-  icacls $KUBECONFIG_FILE /inheritance:r /grant:r "${env:USERNAME}:F" | Out-Null
+  $global:LASTEXITCODE = $null
+  $ME = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  icacls $KUBECONFIG_FILE /inheritance:r /grant:r "*${ME}:F" | Out-Null
+  if ($LASTEXITCODE -ne 0) { "FAILED: $KUBECONFIG_FILE could not be made private (see the error above); do not use it yet"; return }
   icacls $KUBECONFIG_FILE
   $VIEW -split "`n" | Select-String -Pattern 'server:|token:|client-key-data:|command:|namespace:'
   if ($VIEW -match 'command:') { "STOPPED: this file signs in with a browser: use USER-IDP-LOGIN.md"; return }
@@ -173,6 +176,7 @@ for a file for one namespace (`yes` for a whole-cluster file; a read-only whole-
 - `MISSING: …`: set `KUBECONFIG_FILE` to the saved file.
 - `MISSING: openssl …`: install it ([PREREQS.md](PREREQS.md)) to see the end date; the rest of
   the check still runs.
+- `FAILED: … could not be made private` (Windows): the error from icacls above it says why.
 - `server:` is not the address you were sent: do not use the file; ask your administrator.
 - `STOPPED: this file signs in with a browser`: use [USER-IDP-LOGIN.md](USER-IDP-LOGIN.md).
 - `Unable to connect to the server`, `The connection to the server … was refused` or `i/o timeout`,
@@ -285,17 +289,23 @@ $KUBECONFIG_FILE = "$HOME\.kube\my-vks-cluster-alice-20261110.kubeconfig"
 $CHECK_NAMESPACE = "access-check"
 
 function vks_k { $input | kubectl --kubeconfig $KUBECONFIG_FILE @args }
-icacls $KUBECONFIG_FILE /inheritance:r /grant:r "${env:USERNAME}:F" | Out-Null
-"acts as: $(vks_k auth whoami -o jsonpath='{.status.userInfo.username}')"
 $global:LASTEXITCODE = $null
-vks_k create namespace $CHECK_NAMESPACE
-if ($LASTEXITCODE -eq 0) {
-  vks_k -n $CHECK_NAMESPACE create configmap check --from-literal=step=created --save-config
-  vks_k -n $CHECK_NAMESPACE create configmap check --from-literal=step=updated --dry-run=client -o yaml | vks_k apply -f -
-  "read back: $(vks_k -n $CHECK_NAMESPACE get configmap check -o jsonpath='{.data.step}')"
-  vks_k delete namespace $CHECK_NAMESPACE
+$ME = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls $KUBECONFIG_FILE /inheritance:r /grant:r "*${ME}:F" | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  "FAILED: $KUBECONFIG_FILE could not be made private (see the error above); nothing changed in the cluster"
 } else {
-  "STOPPED: $CHECK_NAMESPACE was not made by this run, so it is not deleted (see the error above)"
+  "acts as: $(vks_k auth whoami -o jsonpath='{.status.userInfo.username}')"
+  $global:LASTEXITCODE = $null
+  vks_k create namespace $CHECK_NAMESPACE
+  if ($LASTEXITCODE -eq 0) {
+    vks_k -n $CHECK_NAMESPACE create configmap check --from-literal=step=created --save-config
+    vks_k -n $CHECK_NAMESPACE create configmap check --from-literal=step=updated --dry-run=client -o yaml | vks_k apply -f -
+    "read back: $(vks_k -n $CHECK_NAMESPACE get configmap check -o jsonpath='{.data.step}')"
+    vks_k delete namespace $CHECK_NAMESPACE
+  } else {
+    "STOPPED: $CHECK_NAMESPACE was not made by this run, so it is not deleted (see the error above)"
+  }
 }
 ```
 
@@ -311,7 +321,8 @@ administrator chose), `namespace/access-check created`, `configmap/check created
 - `Forbidden`, then `STOPPED: …`: the file is not for the whole cluster, or it is read-only (`view`);
   skip this step.
 - `Unauthorized`: [step 4](#4-when-it-stops-working).
-- `No such file` (Windows: `cannot find`): set `KUBECONFIG_FILE` to the saved file.
+- `No such file` (Windows: `cannot find`, then `FAILED: …`): set `KUBECONFIG_FILE` to the saved file.
+- `FAILED: … could not be made private` (Windows) under another error: the error from icacls says why.
 
 ## 6. Done, or the file leaked
 
