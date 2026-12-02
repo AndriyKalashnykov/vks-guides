@@ -40,7 +40,7 @@ Group page: [Identity and access](ACCESS-SIGN-IN.md).
 |---|---|---|---|---|---|---|
 | [Give people and tools access to a VKS cluster](ADMIN-GRANT-ACCESS.md) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Give an identity provider group access to VKS clusters, through the Supervisor](ADMIN-GRANT-ACCESS-IDP.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| [Run an OIDC identity provider in a VKS cluster](KEYCLOAK-VKS.md) | ✅ | ✅ | ✅ | ✅ | — | — |
+| [Run an OIDC identity provider in a VKS cluster](KEYCLOAK-VKS.md) | part | part | part | part | — | — |
 | [OIDC sign-in on one VKS cluster, without the Supervisor](KEYCLOAK.md) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ## vSphere Namespaces and VKS clusters
@@ -79,7 +79,7 @@ Group page: [GitOps and CI/CD](GITOPS-CICD.md).
 | [CI/CD with Gitea and Tekton](CICD.md) | — | — | — | — | — | — |
 | [CI/CD with GitLab](CICD.md) | — | — | — | — | — | — |
 | [Run Octopus Deploy](OCTOPUS.md) | part | part | part | part | part | part |
-| [Promote releases with Octopus and ArgoCD](CD-OCTOPUS.md) | part | part | ✅ | ✅ | part | part |
+| [Promote releases with Octopus and ArgoCD](CD-OCTOPUS.md) | part | part | part | part | part | part |
 
 ## Operations and observability
 

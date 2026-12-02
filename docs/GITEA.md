@@ -1596,11 +1596,12 @@ VKS_CLUSTER="my-vks-cluster"
 VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 
 IP="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n gitea get service gitea-https -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
-kubectl --kubeconfig "$VKS_KUBECONFIG" -n gitea get secret gitea-tls -o go-template='{{index .data "ca.crt" | base64decode}}' > "$HOME/gitea-ca.pem.new"
+kubectl --kubeconfig "$VKS_KUBECONFIG" -n gitea get secret gitea-tls -o go-template='{{with index .data "ca.crt"}}{{base64decode .}}{{end}}' > "$HOME/gitea-ca.pem.new"
 if [ -z "$IP" ] || ! openssl x509 -noout -subject -in "$HOME/gitea-ca.pem.new"; then
   rm -f "$HOME/gitea-ca.pem.new"; echo "FAILED: no address or no CA (run 2. and 3. first)"
+elif ! mv -f "$HOME/gitea-ca.pem.new" "$HOME/gitea-ca.pem"; then
+  rm -f "$HOME/gitea-ca.pem.new"; echo "FAILED: $HOME/gitea-ca.pem not replaced (see the error above)"
 else
-  mv "$HOME/gitea-ca.pem.new" "$HOME/gitea-ca.pem"
   GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.sslCAInfo="$HOME/gitea-ca.pem" ls-remote "https://$IP/gitea-admin/hello.git"
   P="$(curl -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" "https://$IP/gitea-admin/hello")"
   U="$(printf '%s\n' "$P" | grep -o "https://$IP/gitea-admin/hello.git" | sort -u)"

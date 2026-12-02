@@ -961,12 +961,14 @@ VKS_CLUSTER="my-keycloak-cluster"
 VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 KEYCLOAK_CA="$HOME/keycloak-ca.pem"
 
-if kubectl --kubeconfig "$VKS_KUBECONFIG" -n keycloak get secret keycloak-tls \
-     -o go-template='{{index .data "ca.crt" | base64decode}}' > "$KEYCLOAK_CA.new" \
-   && openssl x509 -in "$KEYCLOAK_CA.new" -noout -subject -fingerprint -sha256; then
-  mv "$KEYCLOAK_CA.new" "$KEYCLOAK_CA" && echo "saved $KEYCLOAK_CA"
-else
+if ! kubectl --kubeconfig "$VKS_KUBECONFIG" -n keycloak get secret keycloak-tls \
+     -o go-template='{{with index .data "ca.crt"}}{{base64decode .}}{{end}}' > "$KEYCLOAK_CA.new" \
+   || ! openssl x509 -in "$KEYCLOAK_CA.new" -noout -subject -fingerprint -sha256; then
   rm -f "$KEYCLOAK_CA.new"; echo "FAILED: no CA read (see the error above)"
+elif ! mv -f "$KEYCLOAK_CA.new" "$KEYCLOAK_CA"; then
+  rm -f "$KEYCLOAK_CA.new"; echo "FAILED: $KEYCLOAK_CA not replaced (see the error above)"
+else
+  echo "saved $KEYCLOAK_CA"
 fi
 ```
 

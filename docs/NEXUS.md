@@ -1036,14 +1036,16 @@ VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 NEXUS_REGISTRY="192.168.10.50"
 NEXUS_CA="$HOME/nexus-ca.pem"
 
-if kubectl --kubeconfig "$VKS_KUBECONFIG" -n nexus get secret nexus-tls \
-     -o go-template='{{index .data "ca.crt" | base64decode}}' > "$NEXUS_CA.new" \
-   && openssl x509 -in "$NEXUS_CA.new" -noout -subject -fingerprint -sha256; then
-  mv "$NEXUS_CA.new" "$NEXUS_CA" && echo "saved $NEXUS_CA"
+if ! kubectl --kubeconfig "$VKS_KUBECONFIG" -n nexus get secret nexus-tls \
+     -o go-template='{{with index .data "ca.crt"}}{{base64decode .}}{{end}}' > "$NEXUS_CA.new" \
+   || ! openssl x509 -in "$NEXUS_CA.new" -noout -subject -fingerprint -sha256; then
+  rm -f "$NEXUS_CA.new"; echo "FAILED: no CA read (see the error above)"
+elif ! mv -f "$NEXUS_CA.new" "$NEXUS_CA"; then
+  rm -f "$NEXUS_CA.new"; echo "FAILED: $NEXUS_CA not replaced (see the error above)"
+else
+  echo "saved $NEXUS_CA"
   curl -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -o /dev/null "https://${NEXUS_REGISTRY}/service/rest/v1/status/writable" \
     && echo "Nexus answers at https://${NEXUS_REGISTRY}"
-else
-  rm -f "$NEXUS_CA.new"; echo "FAILED: no CA read (see the error above)"
 fi
 ```
 
