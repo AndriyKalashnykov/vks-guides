@@ -1301,14 +1301,18 @@ VKS_CLUSTER="my-octopus-cluster"
 VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 OCTOPUS_CA="$HOME/octopus-ca.pem"
 
-kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n octopus "$@"; }
-IP="$(kc get service octopus-web -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
-if kc get secret octopus-tls -o go-template='{{index .data "ca.crt" | base64decode}}' > "$OCTOPUS_CA.new" \
-   && openssl x509 -in "$OCTOPUS_CA.new" -noout -subject -fingerprint -sha256; then
-  mv "$OCTOPUS_CA.new" "$OCTOPUS_CA" && echo "saved $OCTOPUS_CA"
+vks_kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n octopus "$@"; }
+IP="$(vks_kc get service octopus-web -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+if ! vks_kc get secret octopus-tls -o go-template='{{with index .data "ca.crt"}}{{base64decode .}}{{end}}' > "$OCTOPUS_CA.new" \
+   || ! openssl x509 -in "$OCTOPUS_CA.new" -noout -subject -fingerprint -sha256; then
+  rm -f "$OCTOPUS_CA.new"; echo "FAILED: no CA read (see the error above)"
+elif ! mv -f "$OCTOPUS_CA.new" "$OCTOPUS_CA"; then
+  rm -f "$OCTOPUS_CA.new"; echo "FAILED: $OCTOPUS_CA not replaced (see the error above)"
+else
+  echo "saved $OCTOPUS_CA"
   curl -fsS --connect-timeout 20 --cacert "$OCTOPUS_CA" "https://${IP}/api" | grep -o '"Version": *"[^"]*"' \
     && echo "Octopus answers at https://${IP}" || echo "FAILED: Octopus does not answer at https://${IP}/api (see the error above)"
-  G="$(kc get service octopus-grpc -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+  G="$(vks_kc get service octopus-grpc -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
   if [ -z "$G" ]; then
     echo "FAILED: octopus-grpc has no address yet (step 4)"
   else
@@ -1316,8 +1320,6 @@ if kc get secret octopus-tls -o go-template='{{index .data "ca.crt" | base64deco
     printf '%s\n' "$A" | sed -n 's/^subject= */gRPC certificate: /p; /^ALPN protocol: /p'
     printf '%s\n' "$A" | grep -q '^ALPN protocol: h2' || echo "FAILED: ${G}:8443 did not answer with HTTP/2 (gRPC)"
   fi
-else
-  rm -f "$OCTOPUS_CA.new"; echo "FAILED: no CA read (see the error above)"
 fi
 ```
 

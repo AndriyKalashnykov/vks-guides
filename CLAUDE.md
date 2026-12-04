@@ -120,6 +120,15 @@ blocks; there is nothing to build.
   is fine. A shared add-on (cert-manager, Contour, Prometheus) is removed only
   after an in-block check that nothing uses it; a check namespace or Secret is deleted only when
   this run created it.
+- A Secret's value is read with `-o jsonpath='{.data.<key>}'` (a missing key prints nothing) or `-o
+  go-template='{{with index .data "<key>"}}{{base64decode .}}{{end}}'`, and an empty result stops the block with
+  `FAILED: …`. Never `{{index .data "<key>" | base64decode}}` or `{{.data.<key> | base64decode}}`: with the key
+  missing, kubectl exits 1 and prints the WHOLE Secret to stdout, so into the file, pipe or terminal of the block;
+  a value that is not base64 does the same, in the `with` form too, so read the exit code (MEASURED 2026-12-01,
+  kubectl 1.37). Exempt: a Secret with one key, a variable the block never prints, and a file only the reader can
+  open (0600, or inside a 0700 temporary folder) that the block deletes (SUPERVISOR-LOGIN, KEYCLOAK-VKS step 12,
+  CA-ISSUER-NAMESPACE, CA-CLUSTERISSUER, `examples/kubeconfig-builtin-admin.sh`: no leak seen in 42 readable runs,
+  MEASURED 2026-12-01). Not yet changed: ARGOCD.
 - Downloads use `--connect-timeout 20 --speed-time 60`; a file is replaced only after it checks out.
 - Readers may have `alias mv='mv -i'`, `cp='cp -i'` and `rm='rm -i'` (AlmaLinux root's default): a
   prompt reads the next pasted line as its answer. In a new or changed block, a command that replaces a

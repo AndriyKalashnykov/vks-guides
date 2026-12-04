@@ -23,7 +23,9 @@ Do these first:
 - [GITEA.md](GITEA.md) steps 1 to 7, step 8's 1. (the repository `hello` public) and [Over HTTPS, for
   pushes and tokens](GITEA.md#over-https-for-pushes-and-tokens), with `gitea-ca.pem`;
 - [ARGOCD.md](ARGOCD.md) steps 1 to 4 and 7: an ArgoCD instance and the VKS cluster for the app
-  added to it;
+  added to it. Use an ArgoCD that serves its own certificate (no Secret `argocd-server-tls` in its
+  vSphere Namespace); for one with another certificate, go back to its own first, or use another
+  instance;
 - [NEXUS.md step 11](NEXUS.md#11-let-vks-clusters-pull-from-nexus) for the app's cluster: its nodes
   trust Nexus's CA, and [Check that a cluster can pull](NEXUS.md#check-that-a-cluster-can-pull) made
   the pull Secret `nexus-pull` in its namespace `default`.
@@ -846,10 +848,28 @@ CD_DIR="$HOME/.config/vks-guides/cd-octopus"
 vks_k() { kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" "$@"; }
 TD=""
 mkdir -p "$CD_DIR" && chmod 700 "$CD_DIR"
+if command -v openssl >/dev/null 2>&1 && [ -e "$CD_DIR/argocd-server.pem" ] && ! openssl x509 -in "$CD_DIR/argocd-server.pem" -noout 2>/dev/null; then
+  if grep -q 'raw data was:' "$CD_DIR/argocd-server.pem" 2>/dev/null; then DUMP=yes; else DUMP=no; fi
+  if ! rm -f "$CD_DIR/argocd-server.pem"; then
+    echo "FAILED: $CD_DIR/argocd-server.pem holds no certificate and is still there (see the error above)"
+  elif [ "$DUMP" = yes ]; then
+    echo "NOTE: deleted $CD_DIR/argocd-server.pem: it held a copy of the Secret argocd-secret (see If not)"
+  fi
+fi
 IP="$(vks_k get argocd argocd-1 -o jsonpath='{.status.externalIP}')"
 if ! command -v jq >/dev/null 2>&1; then echo "MISSING: jq (PREREQS.md)"
-elif [ -z "$IP" ] || ! vks_k get secret argocd-secret -o go-template='{{index .data "tls.crt" | base64decode}}' > "$CD_DIR/argocd-server.pem"; then
+elif ! command -v openssl >/dev/null 2>&1; then echo "MISSING: openssl (PREREQS.md)"
+elif ! OWN="$(vks_k get secret argocd-server-tls --ignore-not-found -o name)"; then
+  echo "FAILED: cannot read whether the Secret argocd-server-tls exists (see the error above); $CD_DIR/argocd-project.token is as it was"
+elif [ -n "$OWN" ]; then
+  echo "FAILED: the Secret argocd-server-tls exists, so ArgoCD may serve another certificate (Prerequisites); $CD_DIR/argocd-project.token is as it was"
+elif [ -z "$IP" ] || ! vks_k get secret argocd-secret -o go-template='{{with index .data "tls.crt"}}{{base64decode .}}{{end}}' > "$CD_DIR/argocd-server.pem.new" \
+     || ! openssl x509 -in "$CD_DIR/argocd-server.pem.new" -noout; then
+  rm -f "$CD_DIR/argocd-server.pem.new"
   echo "FAILED: no ArgoCD address or certificate (ARGOCD.md step 1)"
+elif ! mv -f "$CD_DIR/argocd-server.pem.new" "$CD_DIR/argocd-server.pem"; then
+  rm -f "$CD_DIR/argocd-server.pem.new"
+  echo "FAILED: $CD_DIR/argocd-server.pem not replaced (see the error above); $CD_DIR/argocd-project.token is as it was"
 elif ! TD="$(umask 077 && mktemp -d)"; then
   echo "FAILED: no temporary folder (see the error above); $CD_DIR/argocd-project.token is as it was"
 elif ! B="$(vks_k get secret argocd-initial-admin-secret -o jsonpath='{.data.password}')" || [ -z "$B" ]; then
@@ -918,13 +938,19 @@ icacls $CD_DIR /inheritance:r /grant:r "*${ME}:(OI)(CI)F" | Out-Null
 $PRIVATE = $LASTEXITCODE -eq 0
 $IP = kubectl @KS get argocd argocd-1 -o 'jsonpath={.status.externalIP}'
 $global:LASTEXITCODE = $null
+$OWN = kubectl @KS get secret argocd-server-tls --ignore-not-found -o name
+$OWNOK = $LASTEXITCODE -eq 0
+$global:LASTEXITCODE = $null
 $CRT = kubectl @KS get secret argocd-secret -o 'jsonpath={.data.tls\.crt}'
 if (-not $PRIVATE) {
   "FAILED: $CD_DIR could not be made private (see the icacls error above); $CD_DIR\argocd-project.token is as it was"
+} elseif (-not $OWNOK) {
+  "FAILED: cannot read whether the Secret argocd-server-tls exists (see the error above); $CD_DIR\argocd-project.token is as it was"
+} elseif ($OWN) {
+  "FAILED: the Secret argocd-server-tls exists, so ArgoCD may serve another certificate (Prerequisites); $CD_DIR\argocd-project.token is as it was"
 } elseif (-not $IP -or $LASTEXITCODE -ne 0 -or -not $CRT) {
   "FAILED: no ArgoCD address or certificate (ARGOCD.md step 1)"
 } else {
-  [IO.File]::WriteAllText("$CD_DIR\argocd-server.pem", [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($CRT)))
   $AC = '-sS', '--ssl-no-revoke', '--resolve', "argocd-server:443:$IP", '--cacert', "$CD_DIR\argocd-server.pem", '--connect-timeout', '20', '--max-time', '60', '-H', 'Content-Type: application/json'
   $NEW = "$CD_DIR\argocd-project.token.new"
   function vks_code {
@@ -942,6 +968,8 @@ if (-not $PRIVATE) {
   }
   Remove-Item -Force -ErrorAction SilentlyContinue $NEW, "$CD_DIR\answer.h"
   try {
+    [IO.File]::WriteAllText("$CD_DIR\argocd-server.pem.new", [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($CRT)))
+    Move-Item -Force -ErrorAction Stop "$CD_DIR\argocd-server.pem.new" "$CD_DIR\argocd-server.pem"
     $global:LASTEXITCODE = $null
     $B = kubectl @KS get secret argocd-initial-admin-secret -o 'jsonpath={.data.password}'
     if ($LASTEXITCODE -ne 0 -or -not $B) { throw "cannot read ArgoCD's first admin password (a kubectl error above, if any, says why)" }
@@ -964,7 +992,7 @@ if (-not $PRIVATE) {
     Remove-Item -Force -ErrorAction SilentlyContinue $NEW
     "FAILED: $($_.Exception.Message); $CD_DIR\argocd-project.token is as it was"
   } finally {
-    Remove-Item -Force -ErrorAction SilentlyContinue "$CD_DIR\login.json", "$CD_DIR\admin.cfg", "$CD_DIR\body.json", "$CD_DIR\answer.h"
+    Remove-Item -Force -ErrorAction SilentlyContinue "$CD_DIR\login.json", "$CD_DIR\admin.cfg", "$CD_DIR\body.json", "$CD_DIR\answer.h", "$CD_DIR\argocd-server.pem.new"
     $B = $null; $P = $null; $S = $null; $AT = $null; $M = $null; $MT = $null
   }
   $PT = if (Test-Path $NEW) { [IO.File]::ReadAllText($NEW) } else { '' }
@@ -1008,7 +1036,27 @@ prints the same; the earlier token keeps working until it ends (step 12 removes 
 - `FAILED: … could not be made private` (Windows): the error from icacls above it says why.
 - `FAILED: no ArgoCD address or certificate` under a kubectl error: the error says why (often the
   Supervisor login ended). With no error: the instance is not `Ready` ([ARGOCD.md step
-  1](ARGOCD.md#1-check-for-an-argocd-you-have)).
+  1](ARGOCD.md#1-check-for-an-argocd-you-have)). Under an error from openssl alone: the Secret
+  `argocd-secret` holds no certificate (`tls.crt`).
+- `FAILED: the Secret argocd-server-tls exists`: the gateway trusts ArgoCD's own certificate, and this
+  ArgoCD may serve the one in that Secret. Ask whoever made the Secret, and go back to ArgoCD's own
+  certificate, or use another instance.
+- `FAILED: cannot read whether the Secret argocd-server-tls exists`: the kubectl error above says why
+  (often the Supervisor login ended).
+- `NOTE: deleted …/argocd-server.pem`: an earlier run of this block left a copy of the Secret
+  `argocd-secret` in that file (ArgoCD's signing key, the hash of its `admin` password, its webhook and
+  sign-in secrets). To look before you run the block: `grep 'raw data was:'
+  ~/.config/vks-guides/cd-octopus/argocd-server.pem` prints a line when the file is such a copy. If step 7
+  did not run after it was written, nothing more to do: only you can open its folder. If step 7 ran,
+  the copy is also in Octopus's cluster:
+  1. `kubectl --kubeconfig <file> -n octopus-argocd-gateway delete secret gw-certs`.
+  2. ArgoCD's administrator replaces `server.secretkey` and the webhook and sign-in secrets in
+     `argocd-secret`. A new `server.secretkey` ends every ArgoCD token, the gateway's too.
+  3. Run steps 6 and 7 again: they make a new token and a new `gw-certs`.
+  4. Last, change the `admin` password. From then on steps 6 and 12 cannot sign in: they use the
+     password in the Secret `argocd-initial-admin-secret`, which still holds the old one, and stop with
+     `FAILED: ArgoCD did not sign admin in`. The next rotation (step 12) needs the current password
+     there.
 
 ## 7. Connect Octopus to ArgoCD (the gateway)
 
@@ -1063,19 +1111,21 @@ CD_DIR="$HOME/.config/vks-guides/cd-octopus"
 CHART="oci://registry-1.docker.io/octopusdeploy/octopus-argocd-gateway-chart"
 NS="octopus-argocd-gateway"
 
-kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" "$@"; }
+vks_kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" "$@"; }
 ARGOCD_IP="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd argocd-1 -o jsonpath='{.status.externalIP}')"
-GRPC_IP="$(kc -n octopus get service octopus-grpc -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
+GRPC_IP="$(vks_kc -n octopus get service octopus-grpc -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
 if ! command -v helm >/dev/null 2>&1; then echo "MISSING: helm (HELM.md)"
 elif [ -z "${OCTOPUS_API_KEY:-}" ]; then echo "STOPPED: type the Octopus API key first (the line above)"
 elif [ -z "$ARGOCD_IP" ] || [ -z "$GRPC_IP" ]; then echo "FAILED: no ArgoCD address or no octopus-grpc address (OCTOPUS.md step 4)"
-elif [ ! -s "$CD_DIR/argocd-project.token" ] || [ ! -s "$CD_DIR/argocd-server.pem" ]; then echo "MISSING: step 6's token or certificate in $CD_DIR"
+elif [ ! -s "$CD_DIR/argocd-project.token" ] || ! openssl x509 -in "$CD_DIR/argocd-server.pem" -noout 2>/dev/null; then echo "MISSING: step 6's token or certificate in $CD_DIR"
 elif ! TP="$(openssl s_client -connect "$GRPC_IP:8443" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)" || [ -z "$TP" ]; then
   echo "FAILED: cannot read the certificate of Octopus's gRPC port $GRPC_IP:8443"
+elif ! OCA="$(vks_kc -n octopus get secret octopus-ca -o go-template='{{with index .data "ca.crt"}}{{base64decode .}}{{end}}')" || [ -z "$OCA" ]; then
+  echo "FAILED: no ca.crt in the Secret octopus-ca of the namespace octopus (OCTOPUS.md step 5); nothing was changed"
 else
-  kc create namespace "$NS" --dry-run=client -o yaml | kc apply -f - >/dev/null
-  kc label namespace "$NS" --overwrite pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted >/dev/null
-  kc -n "$NS" apply -f - <<EOF
+  vks_kc create namespace "$NS" --dry-run=client -o yaml | vks_kc apply -f - >/dev/null
+  vks_kc label namespace "$NS" --overwrite pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/warn=restricted >/dev/null
+  vks_kc -n "$NS" apply -f - <<EOF
 apiVersion: v1
 kind: Service
 metadata:
@@ -1101,11 +1151,11 @@ endpoints:
   - addresses:
       - ${ARGOCD_IP}
 EOF
-  printf '%s' "$OCTOPUS_API_KEY" | kc -n "$NS" create secret generic octo-registration --from-file=token=/dev/stdin --dry-run=client -o yaml | kc apply -f -
-  kc -n "$NS" create secret generic gw-project-tokens --from-file=PROJECT_AUTH_TOKEN_test-web-apps="$CD_DIR/argocd-project.token" --dry-run=client -o yaml | kc apply -f -
-  kc -n octopus get secret octopus-ca -o go-template='{{index .data "ca.crt" | base64decode}}' \
-    | kc -n "$NS" create secret generic gw-certs --from-file=octopus-server-http-certificate.pem=/dev/stdin \
-        --from-file=argo-cd-server-certificate.pem="$CD_DIR/argocd-server.pem" --dry-run=client -o yaml | kc apply -f -
+  printf '%s' "$OCTOPUS_API_KEY" | vks_kc -n "$NS" create secret generic octo-registration --from-file=token=/dev/stdin --dry-run=client -o yaml | vks_kc apply -f -
+  vks_kc -n "$NS" create secret generic gw-project-tokens --from-file=PROJECT_AUTH_TOKEN_test-web-apps="$CD_DIR/argocd-project.token" --dry-run=client -o yaml | vks_kc apply -f -
+  printf '%s\n' "$OCA" \
+    | vks_kc -n "$NS" create secret generic gw-certs --from-file=octopus-server-http-certificate.pem=/dev/stdin \
+        --from-file=argo-cd-server-certificate.pem="$CD_DIR/argocd-server.pem" --dry-run=client -o yaml | vks_kc apply -f -
   cat > "$CD_DIR/gateway-values.yaml" <<EOF
 image:
   tag: "v2.2.1@sha256:9c8aa3317525c383a4ef623346b7c76b4dbe83b72e61c8b195d3281507b031f7"
@@ -1136,8 +1186,8 @@ gateway:
     projectAuthenticationSecretName: gw-project-tokens
 EOF
   if helm upgrade --install --rollback-on-failure --timeout 6m gw "$CHART" --version 2.4.0 --kubeconfig "$VKS_KUBECONFIG" -n "$NS" -f "$CD_DIR/gateway-values.yaml" >/dev/null \
-    && kc -n "$NS" rollout status deployment/octopus-argocd-gateway --timeout=3m && sleep 20; then
-    L="$(kc -n "$NS" logs deployment/octopus-argocd-gateway | grep -E '"state":"READY"|token status' | cut -c1-200)"
+    && vks_kc -n "$NS" rollout status deployment/octopus-argocd-gateway --timeout=3m && sleep 20; then
+    L="$(vks_kc -n "$NS" logs deployment/octopus-argocd-gateway | grep -E '"state":"READY"|token status' | cut -c1-200)"
     if [ -n "$L" ]; then printf '%s\n' "$L"; else echo "FAILED: no READY or token status line in the gateway's log yet"; fi
   fi
 fi
@@ -1275,6 +1325,11 @@ lines and the same log lines.
   `unauthorized`: the API key is wrong or was deleted; make a new one (1.) and type it again.
   `An ArgoCDGateway with this name already exists`: an earlier install registered it; delete the
   instance in Octopus (**Infrastructure** → **Argo CD Instances**), then run the block again.
+- `FAILED: no ca.crt in the Secret octopus-ca`: an error from kubectl above says why (often the cluster's
+  kubeconfig ended, or OCTOPUS.md step 5 was not done); run the block again after that, and type the
+  API key (2.) first.
+- `FAILED: no Secret octopus-ca` (Windows): the same; also when the Secret holds no `ca.crt`. The block
+  had already made the namespace, the Service and two Secrets; running it again replaces them.
 - `thumbprint … does not match` in the gateway's log after Octopus's gRPC certificate changed: the
   gateway keeps the thumbprint from its registration. Delete the instance in Octopus, delete the
   namespace `octopus-argocd-gateway`, then run 1. to 3. again.
