@@ -20,8 +20,9 @@ unless you chose another); every block sets it, keep the same value in all of th
 - a vCenter administrator's SSO user (it may manage Supervisor Services and read Secrets, Kubernetes'
   stored passwords and keys, on the Supervisor), with a [Supervisor login](SUPERVISOR-LOGIN.md) ([VCF CLI](VCF.md));
 - a Broadcom support account that can download **vSphere Supervisor Services**;
-- [kubectl](KUBECTL.md), [jq, curl and openssl](PREREQS.md); for step 13 on Windows, `openssl.exe`
-  from [Git for Windows](https://git-scm.com/install/);
+- [kubectl](KUBECTL.md), [jq, curl and openssl](PREREQS.md); for step 13, openssl 3 or later (on macOS as in
+  [CA-ISSUER-NAMESPACE.md](CA-ISSUER-NAMESPACE.md#prerequisites)) and on Windows `openssl.exe` from
+  [Git for Windows](https://git-scm.com/install/);
 - for step 10's podman or docker login (optional): [podman or docker](PREREQS.md#podman-and-docker-optional);
 - for step 11: a VKS cluster ([CLUSTER.md](CLUSTER.md)) and its kubeconfig
   ([SUPERVISOR-LOGIN.md](SUPERVISOR-LOGIN.md#get-the-vks-clusters-kubeconfig));
@@ -1318,7 +1319,8 @@ This block:
 
 - reads the CA from the Supervisor, where Harbor keeps it in a Secret (a stored object that also
   holds Harbor's private key, which the block does not print or keep);
-- checks that Harbor, at its DNS name, answers with a certificate this CA signed;
+- checks that Harbor, at its DNS name, answers with a certificate this CA signed (only this CA on Linux:
+  macOS's built-in curl also accepts a certificate the system keychain trusts; Windows not tested);
 - only then saves the CA as `harbor-ca.crt` in this guide's folder on this machine, replacing an
   earlier one; it changes nothing on the Supervisor.
 
@@ -1357,7 +1359,7 @@ elif ! kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" get "$S" -o go-tem
   rm -f "$CA.new"
   echo "FAILED: no CA certificate read (see the error above)"
 else
-  H="$(curl -s --cacert "$CA.new" --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${HARBOR_FQDN}")"
+  H="$(command curl -q -s --cacert "$CA.new" --capath /dev/null --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${HARBOR_FQDN}")"
   echo "Harbor at https://$HARBOR_FQDN with this CA: http=$H"
   if [ "$H" = 200 ]; then mv "$CA.new" "$CA" && echo "kept $CA"; else rm -f "$CA.new"; fi
 fi
@@ -1391,7 +1393,7 @@ if (-not $SUP) { "FAILED: cannot read the Supervisor (see the error above)" } el
       $F = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($X.RawData))
       "subject=$($X.Subject)"
       "sha256 Fingerprint=$($F.Replace('-', ':'))"
-      $H = if ((curl.exe -s --ssl-no-revoke --cacert "$CA.new" --connect-timeout 20 --max-time 30 -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
+      $H = if ((curl.exe -q -s --ssl-no-revoke --cacert "$CA.new" --connect-timeout 20 --max-time 30 -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
       "Harbor at https://$HARBOR_FQDN with this CA: http=$H"
       if ($H -eq '200') { Move-Item -Force "$CA.new" $CA; "kept $CA" } else { Remove-Item -Force "$CA.new" }
     } catch {
@@ -1421,6 +1423,13 @@ on macOS), `Harbor at https://<your Harbor name> with this CA: http=200`, then `
 - `http=000`: the name does not resolve or answer (step 7, *Check the DNS record*), or Harbor
   answered with a certificate this CA did not sign: the name leads to another server. The `curl`
   error is not shown; nothing was kept.
+- `http=000`, and you reach Harbor through a proxy set only in your `.curlrc` (Windows: also `_curlrc`): this
+  block reads neither that file nor the proxy's CA, login or noproxy list kept there. In this terminal run
+  `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<supervisor-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<supervisor-host>'`), where `<supervisor-host>`
+  is the host in the `server:` line of your Supervisor's kubeconfig file, run this again, then
+  `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
+  login or its own CA: run it from a machine that reaches Harbor directly.
 
 ### Log in as admin
 
@@ -1447,7 +1456,7 @@ else
   ( . "$HARBOR_DIR/secrets.env"
     P="$(printf '%s' "$HARBOR_ADMIN_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "admin:%s"\n' "$P" > "$CFG" )
-  R="$(curl -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" "https://${HARBOR_FQDN}/api/v2.0/users/current")"
+  R="$(command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" "https://${HARBOR_FQDN}/api/v2.0/users/current")"
   rm -f "$CFG"
   if printf '%s' "$R" | jq -e '.username' >/dev/null 2>&1; then
     printf '%s' "$R" | jq -r '"logged in as \(.username), administrator: \(.sysadmin_flag)"'
@@ -1481,7 +1490,7 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
   try {
     Set-Content -Encoding ascii -Path $CFG -Value "user = `"admin:$P`""
     $global:LASTEXITCODE = $null; $R = $null
-    $R = curl.exe -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG "https://$HARBOR_FQDN/api/v2.0/users/current" | Out-String | ConvertFrom-Json
+    $R = curl.exe -q -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG "https://$HARBOR_FQDN/api/v2.0/users/current" | Out-String | ConvertFrom-Json
     if ($LASTEXITCODE -eq 0 -and $R.username) { "logged in as $($R.username), administrator: $($R.sysadmin_flag)" } elseif ($R.errors) { "ERROR $($R.errors[0].code): $($R.errors[0].message)" } else { "FAILED: no answer from Harbor (see the error above)" }
   } finally {
     Remove-Item -Force $CFG
@@ -1506,6 +1515,12 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
 - Any other `curl:` certificate error: run step 7's *Check the DNS record* first; a name that
   leads to another server can also give this (PowerShell: `UNTRUSTED_ROOT`). If DNS is right,
   `harbor-ca.crt` is not this Harbor's; run *Save the CA* again.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
+  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
+  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run this again, then `unset HTTPS_PROXY` (Windows:
+  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
+  Harbor directly.
 
 ### Log in with a browser (optional)
 
@@ -1588,10 +1603,10 @@ else
     P="$(printf '%s' "$HARBOR_ADMIN_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "admin:%s"\n' "$P" > "$CFG" )
   jq -nc --arg p "$HARBOR_PROJECT" --arg pub "$HARBOR_PROJECT_PUBLIC" '{project_name: $p, metadata: {public: $pub}}' \
-    | curl -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
+    | command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
         -X POST -H 'Content-Type: application/json' --data-binary @- \
         -o /dev/null -w 'create project: http=%{http_code}\n' "https://${HARBOR_FQDN}/api/v2.0/projects"
-  R="$(curl -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -H 'X-Is-Resource-Name: true' \
+  R="$(command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -H 'X-Is-Resource-Name: true' \
       "https://${HARBOR_FQDN}/api/v2.0/projects/${HARBOR_PROJECT}")"
   rm -f "$CFG"
   if printf '%s' "$R" | jq -e '.name' >/dev/null 2>&1; then
@@ -1632,12 +1647,12 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
   try {
     Set-Content -Encoding ascii -Path $CFG -Value "user = `"admin:$P`""
     Set-Content -Encoding ascii -Path $BODY -Value ('{"project_name":"' + $HARBOR_PROJECT + '","metadata":{"public":"' + $HARBOR_PROJECT_PUBLIC + '"}}')
-    $H = if ((curl.exe -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG `
+    $H = if ((curl.exe -q -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG `
       -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" `
       -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN/api/v2.0/projects" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
     "create project: http=$H"
     $global:LASTEXITCODE = $null; $R = $null
-    $R = curl.exe -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG -H 'X-Is-Resource-Name: true' `
+    $R = curl.exe -q -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG -H 'X-Is-Resource-Name: true' `
       "https://$HARBOR_FQDN/api/v2.0/projects/$HARBOR_PROJECT" | Out-String | ConvertFrom-Json
     if ($LASTEXITCODE -eq 0 -and $R.name) { "project $($R.name), public: $($R.metadata.public)" } elseif ($R.errors) { "ERROR $($R.errors[0].code): $($R.errors[0].message)" } else { "FAILED: no answer from Harbor (see the error above)" }
   } finally {
@@ -1651,8 +1666,15 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
 **Expect:** `create project: http=201`, or `http=409` when the project already exists (it is left
 as it is), then `project my-project, public: false` (`true` for a public project).
 
-**If not:** `http=401`: see *Log in as admin*. `http=400`: Harbor refused the name; use lower-case
-letters and digits. `FAILED: no answer from Harbor`: curl's error above it says why; see *Log in as admin*.
+**If not:**
+- `http=401`: see *Log in as admin*. `http=400`: Harbor refused the name; use lower-case
+  letters and digits. `FAILED: no answer from Harbor`: curl's error above it says why; see *Log in as admin*.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
+  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
+  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run this again, then `unset HTTPS_PROXY` (Windows:
+  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
+  Harbor directly.
 
 **In Harbor's web page** the same is **Projects** → **NEW PROJECT**, with **Public** ticked or not
 under **Access Level**, then **OK**.
@@ -1689,7 +1711,7 @@ else
       permissions: [{kind: "project", namespace: $p,
         access: [{resource: "repository", action: "push"}, {resource: "repository", action: "pull"},
                  {resource: "artifact", action: "read"}, {resource: "artifact", action: "list"}]}]}' \
-    | curl -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
+    | command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
         -X POST -H 'Content-Type: application/json' --data-binary @- "https://${HARBOR_FQDN}/api/v2.0/robots")"
   rm -f "$CFG"
   if printf '%s' "$R" | jq -e '.secret' >/dev/null 2>&1; then
@@ -1728,7 +1750,7 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
     Set-Content -Encoding ascii -Path $CFG -Value "user = `"admin:$P`""
     Set-Content -Encoding ascii -Path $BODY -Value ('{"name":"push","duration":90,"level":"project","permissions":[{"kind":"project","namespace":"' + $HARBOR_PROJECT + '","access":[{"resource":"repository","action":"push"},{"resource":"repository","action":"pull"},{"resource":"artifact","action":"read"},{"resource":"artifact","action":"list"}]}]}')
     $global:LASTEXITCODE = $null; $R = $null
-    $R = curl.exe -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG `
+    $R = curl.exe -q -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG `
       -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "https://$HARBOR_FQDN/api/v2.0/robots" | Out-String | ConvertFrom-Json
     if ($LASTEXITCODE -eq 0 -and $R.secret) { "name:   $($R.name)"; "secret: $($R.secret)" } elseif ($R.errors) { "ERROR $($R.errors[0].code): $($R.errors[0].message)" } else { "FAILED: no answer from Harbor (see the error above)" }
   } finally {
@@ -1748,6 +1770,12 @@ once: keep both where you keep passwords. The `$` is part of the name.
 - `ERROR UNAUTHORIZED`: see *Log in as admin*.
 - `FAILED: no answer from Harbor`: curl's error above it says why; check the address and
   that this machine reaches Harbor on port 443.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
+  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
+  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run this again, then `unset HTTPS_PROXY` (Windows:
+  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
+  Harbor directly.
 
 **In Harbor's web page** the same is a robot account that you then give permissions on your
 project: **Administration** → **Robot Accounts** → **NEW ROBOT ACCOUNT**.
@@ -2417,6 +2445,10 @@ HARBOR_DIR="$HOME/.config/vks-guides/harbor-${SUPERVISOR_CONTEXT}"
 
 VALUES="$HARBOR_DIR/harbor-data-values.yml"
 HARBOR_FQDN="$(sed -n 's/^hostname: //p' "$VALUES" 2>/dev/null)"
+case "$(openssl verify -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
+  *) OSSL=old ;;
+esac
 TMP="$(mktemp -d)"
 ERR=""
 if [ -z "$HARBOR_FQDN" ]; then
@@ -2446,9 +2478,11 @@ elif [ -n "$HARBOR_TLS_CRT$HARBOR_TLS_KEY$HARBOR_CA_CRT" ]; then
       ERR="the certificate has expired"
     elif [ "$(openssl x509 -in "$TMP/leaf.crt" -noout -pubkey | openssl sha256)" != "$(openssl pkey -in "$TMP/tls.key" -pubout | openssl sha256)" ]; then
       ERR="$HARBOR_TLS_KEY is not the key of $HARBOR_TLS_CRT"
-    elif ! openssl verify -CAfile "$TMP/ca.crt" -untrusted "$TMP/chain.crt" "$TMP/leaf.crt" >/dev/null 2>&1 \
-         && ! openssl verify -CAfile "$TMP/ca.crt" "$TMP/leaf.crt" >/dev/null 2>&1; then
-      ERR="$HARBOR_CA_CRT and the intermediates in $HARBOR_TLS_CRT do not verify the certificate"
+    elif [ "$OSSL" != ok ]; then
+      ERR="this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites)"
+    elif ! openssl verify -no-CApath -no-CAstore -CAfile "$TMP/ca.crt" -untrusted "$TMP/chain.crt" "$TMP/leaf.crt" >/dev/null 2>&1 \
+         && ! openssl verify -no-CApath -no-CAstore -CAfile "$TMP/ca.crt" "$TMP/leaf.crt" >/dev/null 2>&1; then
+      ERR="with only $HARBOR_CA_CRT and the intermediates in $HARBOR_TLS_CRT, the certificate does not check out"
     fi
   fi
 fi
@@ -2551,6 +2585,8 @@ certificate refused for its name (`no DNS:…`) or its usage (`TLS Web Server Au
 your certificate team for a TLS server certificate with `DNS:<HARBOR_FQDN>`. Do not
 paste a file this block refused into the vSphere Client: a wrong `ca.crt` stops VKS cluster
 creation and updates on the whole Supervisor.
+`NOT WRITTEN: this openssl is …`: install OpenSSL 3 or later (on macOS as in
+[CA-ISSUER-NAMESPACE.md](CA-ISSUER-NAMESPACE.md#prerequisites)).
 
 ### Restart Harbor's web server
 

@@ -15,7 +15,7 @@ tenant): Broadcom says so too. It is not for an app in a VKS cluster, Harbor or 
 > request a certificate from this service for any name its CA allows, and none is refused.
 
 **Not run on our lab yet: step 1, registering, and the vSphere Client's install, change and uninstall;
-the API install and update ran on our lab, before one option was added to their two curl lines.**
+the API install and update ran on our lab, before `-q` and `command` were added to their two curl lines.**
 
 What you accept with it:
 
@@ -65,8 +65,8 @@ The steps:
   from `projects.packages.broadcom.com`. Our lab had a Harbor on the Supervisor ([HARBOR.md](HARBOR.md));
   without one it was not tested;
 - a Broadcom support account that can download **vSphere Supervisor Services**;
-- [kubectl](KUBECTL.md), [jq, curl and openssl](PREREQS.md); openssl must be version 3. On macOS the
-  built-in `openssl` (LibreSSL) lacks what steps 2, 3 and 6 use: install OpenSSL 3 with Homebrew
+- [kubectl](KUBECTL.md), [jq, curl and openssl](PREREQS.md); openssl must be version 3 or later. On macOS the
+  built-in `openssl` (LibreSSL) lacks what steps 2, 3, 4 and 6 use: install OpenSSL 3 with Homebrew
   (`brew install openssl@3`) and, in each terminal you use for this guide, run
   `PATH="$(brew --prefix openssl@3)/bin:$PATH"`;
 - for step 8 only: [cmctl](https://cert-manager.io/docs/reference/cmctl/#installation), the
@@ -126,12 +126,12 @@ ROOT_CN="Example root CA"
 CA_HOME="$HOME/vks-ca"
 DAYS=3650
 
-case "$(openssl version)" in
-  "OpenSSL 3"*) OSSL=ok ;;
+case "$(openssl verify -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
   *) OSSL=old ;;
 esac
 if [ "$OSSL" != ok ]; then
-  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 (Prerequisites)"
+  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites)"
 elif [ -e "$CA_HOME/root.crt" ] || [ -e "$CA_HOME/root.key" ]; then
   echo "FAILED: $CA_HOME already holds a root CA; it was not replaced"
 else
@@ -153,7 +153,7 @@ fi
 `subject=CN=Example root CA` (your `ROOT_CN`; OpenSSL builds differ in the spaces) and `notAfter=` with the date it ends.
 
 **If not:**
-- `FAILED: this openssl is …`: on macOS, install OpenSSL 3 and set `PATH` as in Prerequisites; a
+- `FAILED: this openssl is …`: install OpenSSL 3 or later (on macOS as in Prerequisites); a
   `not found` line for `openssl`: install it ([PREREQS.md](PREREQS.md)).
 - `FAILED: … already holds a root CA`: use that root CA in step 3, or set `CA_HOME` to another
   folder.
@@ -184,12 +184,12 @@ ROOT_KEY="$HOME/vks-ca/root.key"
 CA_DIR="$HOME/vks-ca/clusterissuer"
 DAYS=1095
 
-case "$(openssl version)" in
-  "OpenSSL 3"*) OSSL=ok ;;
+case "$(openssl verify -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
   *) OSSL=old ;;
 esac
 if [ "$OSSL" != ok ]; then
-  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 (Prerequisites)"
+  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites)"
 elif [ -e "$CA_DIR/intermediate.crt" ]; then
   echo "FAILED: $CA_DIR/intermediate.crt exists; this folder has an intermediate CA already"
 elif [ ! -s "$ROOT_CRT" ] || [ ! -s "$ROOT_KEY" ]; then
@@ -243,13 +243,19 @@ Set `CA_DIR` and `ROOT_CRT` as in step 3.
 CA_DIR="$HOME/vks-ca/clusterissuer"
 ROOT_CRT="$HOME/vks-ca/root.crt"
 
+case "$(openssl verify -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
+  *) OSSL=old ;;
+esac
 VALUES="$CA_DIR/ca-clusterissuer-values.yaml"
-if [ -e "$VALUES" ]; then
+if [ "$OSSL" != ok ]; then
+  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites); nothing was written"
+elif [ -e "$VALUES" ]; then
   echo "FAILED: $VALUES exists; it was not replaced"
 elif [ ! -s "$CA_DIR/intermediate.crt" ] || [ ! -s "$CA_DIR/intermediate.key" ] || [ ! -s "$ROOT_CRT" ]; then
   echo "FAILED: no intermediate CA in $CA_DIR, or no root CA at $ROOT_CRT (step 3)"
-elif ! openssl verify -CAfile "$ROOT_CRT" "$CA_DIR/intermediate.crt" >/dev/null 2>&1; then
-  echo "FAILED: $CA_DIR/intermediate.crt is not signed by $ROOT_CRT"
+elif ! openssl verify -no-CApath -no-CAstore -CAfile "$ROOT_CRT" "$CA_DIR/intermediate.crt" >/dev/null 2>&1; then
+  echo "FAILED: with only $ROOT_CRT, $CA_DIR/intermediate.crt does not check out"
 elif ! CRT64="$(cat "$CA_DIR/intermediate.crt" "$ROOT_CRT" | openssl base64 -A)" || ! KEY64="$(openssl base64 -A -in "$CA_DIR/intermediate.key")" \
      || [ -z "$CRT64" ] || [ -z "$KEY64" ]; then
   echo "FAILED: the values were not made (see the error above)"
@@ -271,7 +277,8 @@ characters)` and a line starting `-rw-------`.
 **If not:**
 - `FAILED: … exists`: the file of an earlier run. If step 6 passed with it, delete it and
   `intermediate.key` now (step 6's last line). Otherwise use it in step 5.
-- `FAILED: no intermediate CA …` or `… is not signed by …`: run step 3 with this `CA_DIR` and your
+- `FAILED: this openssl is …`: as in step 2.
+- `FAILED: no intermediate CA …` or `… does not check out`: run step 3 with this `CA_DIR` and your
   root CA's files.
 
 ## 5. Register and install the service
@@ -288,8 +295,8 @@ chat, mail or a shared folder, since it holds the CA key. The administrator keep
 their own (`CA_DIR` below), readable only by them (`chmod 600`), and deletes it there when step 6 passes.
 
 **Not run on our lab yet: the vSphere Client steps below; they follow Broadcom's 9.1 pages
-(References). The [API way](#install-it-through-the-vcenter-api) ran on our lab, before `-q` was added
-to its two curl lines.** Pictures of such
+(References). The [API way](#install-it-through-the-vcenter-api) ran on our lab, before `-q` and `command` were
+added to its two curl lines.** Pictures of such
 windows, for Harbor: [HARBOR.md steps 5 and 6](HARBOR.md#5-register-the-service-with-vcenter).
 
 ### Register it
@@ -367,7 +374,7 @@ ACTION="install"
 
 VALUES="$CA_DIR/ca-clusterissuer-values.yaml"
 S=""
-vks_api() ( unset SSLKEYLOGFILE; curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$VCENTER_CA" -K "$S/session" "$@" )
+vks_api() ( unset SSLKEYLOGFILE; command curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$VCENTER_CA" -K "$S/session" "$@" )
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
 elif ! S="$(mktemp -d)" || [ -z "$S" ]; then
@@ -380,7 +387,7 @@ elif [ "$ACTION" != install ] && [ "$ACTION" != update ]; then
   echo "FAILED: ACTION must be install or update"
 else
   B64="$(printf '%s:%s' "$SSO_USER" "$SSO_PASSWORD" | base64 | tr -d '\n')"; unset SSO_PASSWORD
-  TOK="$(unset SSLKEYLOGFILE; printf 'header = "Authorization: Basic %s"\n' "$B64" | curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$VCENTER_CA" -X POST -K - "https://${VCENTER_FQDN}/api/session" | tr -d '"')"; unset B64
+  TOK="$(unset SSLKEYLOGFILE; printf 'header = "Authorization: Basic %s"\n' "$B64" | command curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$VCENTER_CA" -X POST -K - "https://${VCENTER_FQDN}/api/session" | tr -d '"')"; unset B64
   case "$TOK" in
     ""|*"{"*|*" "*) LOGIN="no"; TOK="$(printf '%s' "$TOK" | head -c 300)" ;;
     *) LOGIN="yes"; (umask 077; printf 'header = "vmware-api-session-id: %s"\n' "$TOK" > "$S/session") ;;
@@ -469,13 +476,13 @@ APPS_ZONE="apps.example.com"
 OUTSIDE_NAME="vcenter.example.com"
 ROOT_CRT="$HOME/vks-ca/root.crt"
 
-case "$(openssl version)" in
-  "OpenSSL 3"*) OSSL=ok ;;
+case "$(openssl verify -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
   *) OSSL=old ;;
 esac
 T="$(mktemp -d)"
 if [ "$OSSL" != ok ]; then
-  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 (Prerequisites); nothing was created"
+  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites); nothing was created"
 elif ! L="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get certificates.cert-manager.io,secrets ca-check-inside ca-check-outside ca-check-inside-tls ca-check-outside-tls --ignore-not-found -o name)"; then
   echo "FAILED: cannot read the namespace (see the error above); nothing was created"
 elif [ -n "$L" ]; then
@@ -496,7 +503,7 @@ else
     if kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "ca-check-$n-tls" -o go-template='{{index .data "tls.crt" | base64decode}}' > "$T/$n.crt" && [ -s "$T/$n.crt" ]; then
       echo "== $n:"
       openssl x509 -in "$T/$n.crt" -noout -subject -issuer -ext subjectAltName
-      openssl verify -CAfile "$ROOT_CRT" -untrusted "$T/$n.crt" "$T/$n.crt"
+      openssl verify -no-CApath -no-CAstore -CAfile "$ROOT_CRT" -untrusted "$T/$n.crt" "$T/$n.crt"
       kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "ca-check-$n-tls" -o go-template='{{index .data "ca.crt" | base64decode}}' > "$T/$n-ca.crt"
       printf 'ca.crt: '; openssl x509 -in "$T/$n-ca.crt" -noout -subject || echo "FAILED: no ca.crt in ca-check-$n-tls"
     else
@@ -612,7 +619,8 @@ needs clients that no longer trust your root CA.
      installed version, go on to the **YAML Service Config** field (Broadcom KB 416664 calls it
      **Optional Values**), replace its whole content with the new file's, and click **FINISH**. The
      field can show the CA key: do not share your screen. Then empty the clipboard as in step 5.
-     **Not run on our lab yet: this vSphere Client way; the API way ran, before `-q` was added to its curl lines.**
+     **Not run on our lab yet: this vSphere Client way; the API way ran, before `-q` and `command` were
+     added to its curl lines.**
 3. New certificates are now signed by the new intermediate CA; those the service signed before keep
    the old one until they are renewed. Step 9's block lists them. Ask the **Namespaces Edit** or
    **Namespaces Owner** users of each namespace on the list to renew each certificate by name (not

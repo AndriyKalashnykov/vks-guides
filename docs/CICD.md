@@ -314,7 +314,7 @@ else
     P="$(printf '%s' "$HARBOR_ADMIN_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "admin:%s"\n' "$P" > "$CFG" )
   jq -nc --arg p "$HARBOR_PROJECT" '{project_name: $p, metadata: {public: "false"}}' \
-    | curl -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null -w 'project: %{http_code}\n' \
+    | command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null -w 'project: %{http_code}\n' \
         -X POST -H 'Content-Type: application/json' --data-binary @- "https://${HARBOR_FQDN}/api/v2.0/projects"
   for R in push pull; do
     if [ "$R" = push ]; then
@@ -328,7 +328,7 @@ else
     fi
     J="$(jq -nc --arg r "$R" --arg p "$HARBOR_PROJECT" --argjson a "$A" '{name: $r, duration: 90, level: "project",
           permissions: [{kind: "project", namespace: $p, access: $a}]}' \
-      | curl -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
+      | command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
           -X POST -H 'Content-Type: application/json' --data-binary @- "https://${HARBOR_FQDN}/api/v2.0/robots")"
     if ! printf '%s' "$J" | jq -e '.secret' >/dev/null 2>&1; then
       echo "FAILED: robot $R: $(printf '%s' "$J" | jq -r '.errors[0] | "\(.code) \(.message)"' 2>/dev/null)"
@@ -374,7 +374,7 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
   try {
     Set-Content -Encoding ascii -Path $CFG -Value "user = `"admin:$P`""
     Set-Content -Encoding ascii -Path $BODY -Value ('{"project_name":"' + $HARBOR_PROJECT + '","metadata":{"public":"false"}}')
-    $H = if ((curl.exe -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG -o NUL -D - --suppress-connect-headers `
+    $H = if ((curl.exe -q -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG -o NUL -D - --suppress-connect-headers `
       -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "https://$HARBOR_FQDN/api/v2.0/projects" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
     "project: $H"
     foreach ($R in 'push', 'pull') {
@@ -382,7 +382,7 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
       kubectl --kubeconfig $VKS_KUBECONFIG -n $NS get secret "harbor-$R" -o name 2>$null | Out-Null
       if ($LASTEXITCODE -eq 0) { "kept: secret harbor-$R in $NS"; continue }
       Set-Content -Encoding ascii -Path $BODY -Value ('{"name":"' + $R + '","duration":90,"level":"project","permissions":[{"kind":"project","namespace":"' + $HARBOR_PROJECT + '","access":' + $A + '}]}')
-      $J = curl.exe -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG `
+      $J = curl.exe -q -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG `
         -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "https://$HARBOR_FQDN/api/v2.0/robots" | Out-String | ConvertFrom-Json
       if (-not $J.secret) {
         "FAILED: robot ${R}: $($J.errors[0].code) $($J.errors[0].message)"
@@ -417,6 +417,13 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
 - In 90 days the robots expire and builds or pulls fail with `unauthorized`: delete both robots in
   Harbor and both Secrets (`kubectl --kubeconfig <the VKS kubeconfig> -n <cicd-ci or gitlab-runner>
   delete secret harbor-push` and `… -n cicd-demo delete secret harbor-pull`), then run this again.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
+  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
+  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
+  host in the `server:` line of your VKS cluster's kubeconfig file, run this again, then
+  `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
+  login or its own CA: run it from a machine that reaches Harbor directly.
 
 ## 4. Create the repositories
 
@@ -550,16 +557,16 @@ else
   P="$(printf '%s' "$GITEA_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
   printf 'user = "gitea-admin:%s"\n' "$P" > "$CFG"
   P=""
-  api() { curl -sS --connect-timeout 20 --max-time 30 -K "$CFG" -H 'Content-Type: application/json' "$@"; }
-  if [ "$(api -o /dev/null -w '%{http_code}' "$GITEA_URL/api/v1/user")" != 200 ]; then
+  vks_api() { command curl -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K "$CFG" -H 'Content-Type: application/json' "$@"; }
+  if [ "$(vks_api -o /dev/null -w '%{http_code}' "$GITEA_URL/api/v1/user")" != 200 ]; then
     echo "FAILED: Gitea did not accept gitea-admin and this password, or the port-forward is not running"
   else
     for R in app deploy; do
-      echo "repository $R: $(api -o /dev/null -w '%{http_code}' -X POST -d "{\"name\":\"$R\",\"private\":false,\"default_branch\":\"main\"}" "$GITEA_URL/api/v1/user/repos")"
+      echo "repository $R: $(vks_api -o /dev/null -w '%{http_code}' -X POST -d "{\"name\":\"$R\",\"private\":false,\"default_branch\":\"main\"}" "$GITEA_URL/api/v1/user/repos")"
       for F in Dockerfile index.html deployment.yaml service.yaml; do
         [ -f "$CICD_DIR/$R/$F" ] || continue
         jq -n --arg c "$(base64 < "$CICD_DIR/$R/$F" | tr -d '\n')" --arg f "$F" '{content: $c, message: "add \($f)", branch: "main"}' \
-          | api -o /dev/null -w "  $F: %{http_code}\n" -X POST --data-binary @- "$GITEA_URL/api/v1/repos/gitea-admin/$R/contents/$F"
+          | vks_api -o /dev/null -w "  $F: %{http_code}\n" -X POST --data-binary @- "$GITEA_URL/api/v1/repos/gitea-admin/$R/contents/$F"
       done
     done
     if ! kubectl --kubeconfig "$VKS_KUBECONFIG" -n gitea exec deployment/gitea -- gitea admin user list | awk '$2 == "cicd-bot" { f = 1 } END { exit !f }'; then
@@ -567,7 +574,7 @@ else
         --username cicd-bot --email cicd-bot@localhost --random-password --must-change-password=false >/dev/null \
         && echo "user cicd-bot: created"
     fi
-    echo "cicd-bot writes deploy: $(api -o /dev/null -w '%{http_code}' -X PUT -d '{"permission":"write"}' "$GITEA_URL/api/v1/repos/gitea-admin/deploy/collaborators/cicd-bot")"
+    echo "cicd-bot writes deploy: $(vks_api -o /dev/null -w '%{http_code}' -X PUT -d '{"permission":"write"}' "$GITEA_URL/api/v1/repos/gitea-admin/deploy/collaborators/cicd-bot")"
     if kubectl --kubeconfig "$VKS_KUBECONFIG" -n cicd-ci get secret git-writeback -o name >/dev/null 2>&1; then
       echo "kept: secret git-writeback in cicd-ci"
     else
@@ -687,16 +694,16 @@ if (-not $GITEA_PASSWORD) {
     try {
       [IO.File]::WriteAllText($CFG, "user = `"gitea-admin:$P`"`n", (New-Object Text.UTF8Encoding $false))
       Remove-Variable P
-      if ((curl.exe -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' "$GITEA_URL/api/v1/user") -ne '200') {
+      if ((curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' "$GITEA_URL/api/v1/user") -ne '200') {
         "FAILED: Gitea did not accept gitea-admin and this password, or the port-forward is not running"
       } else {
         foreach ($R in 'app', 'deploy') {
           Set-Content -Encoding ascii -Path $BODY -Value ('{"name":"' + $R + '","private":false,"default_branch":"main"}')
-          "repository ${R}: $(curl.exe -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "$GITEA_URL/api/v1/user/repos")"
+          "repository ${R}: $(curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "$GITEA_URL/api/v1/user/repos")"
           foreach ($F in (Get-Item "$CICD_DIR\$R\*" -Include Dockerfile, index.html, deployment.yaml, service.yaml)) {
             $C = [Convert]::ToBase64String([IO.File]::ReadAllBytes($F.FullName))
             Set-Content -Encoding ascii -Path $BODY -Value ('{"content":"' + $C + '","message":"add ' + $F.Name + '","branch":"main"}')
-            "  $($F.Name): $(curl.exe -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "$GITEA_URL/api/v1/repos/gitea-admin/$R/contents/$($F.Name)")"
+            "  $($F.Name): $(curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "$GITEA_URL/api/v1/repos/gitea-admin/$R/contents/$($F.Name)")"
           }
         }
         if (-not @($U | Where-Object { (-split $_)[1] -ceq 'cicd-bot' }).Count) {
@@ -705,7 +712,7 @@ if (-not $GITEA_PASSWORD) {
           if ($LASTEXITCODE -eq 0) { "user cicd-bot: created" }
         }
         Set-Content -Encoding ascii -Path $BODY -Value '{"permission":"write"}'
-        "cicd-bot writes deploy: $(curl.exe -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X PUT -H 'Content-Type: application/json' --data-binary "@$BODY" "$GITEA_URL/api/v1/repos/gitea-admin/deploy/collaborators/cicd-bot")"
+        "cicd-bot writes deploy: $(curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X PUT -H 'Content-Type: application/json' --data-binary "@$BODY" "$GITEA_URL/api/v1/repos/gitea-admin/deploy/collaborators/cicd-bot")"
         kubectl --kubeconfig $VKS_KUBECONFIG -n cicd-ci get secret git-writeback -o name 2>$null | Out-Null
         if ($LASTEXITCODE -eq 0) {
           "kept: secret git-writeback in cicd-ci"
@@ -2263,14 +2270,14 @@ EOF
     P="$(printf '%s' "$GITEA_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "gitea-admin:%s"\n' "$P" > "$CFG"
     P=""
-    api() { curl -sS --connect-timeout 20 --max-time 30 -K "$CFG" -H 'Content-Type: application/json' "$@"; }
-    for ID in $(api "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks" | jq -r --arg u "$HOOK" '.[]? | select(.config.url == $u) | .id'); do
-      api -o /dev/null -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks/$ID" && echo "replaced webhook $ID"
+    vks_api() { command curl -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K "$CFG" -H 'Content-Type: application/json' "$@"; }
+    for ID in $(vks_api "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks" | jq -r --arg u "$HOOK" '.[]? | select(.config.url == $u) | .id'); do
+      vks_api -o /dev/null -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks/$ID" && echo "replaced webhook $ID"
     done
     kubectl --kubeconfig "$VKS_KUBECONFIG" -n cicd-ci get secret cicd-webhook -o jsonpath='{.data.token}' | openssl base64 -d -A \
       | jq -R --arg u "$HOOK" '{type: "gitea", active: true, events: ["push"], branch_filter: "main",
                                config: {url: $u, content_type: "json", secret: .}}' \
-      | api -o /dev/null -w 'webhook: %{http_code}\n' -X POST --data-binary @- "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks"
+      | vks_api -o /dev/null -w 'webhook: %{http_code}\n' -X POST --data-binary @- "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks"
     rm -f "$CFG"
   fi
   kubectl --kubeconfig "$VKS_KUBECONFIG" -n cicd-ci wait --for=condition=Ready eventlistener/cicd-demo --timeout=5m
@@ -2399,15 +2406,15 @@ if (-not $GITEA_PASSWORD) {
   try {
     [IO.File]::WriteAllText($CFG, "user = `"gitea-admin:$P`"`n", (New-Object Text.UTF8Encoding $false))
     Remove-Variable P
-    $H = curl.exe -sS --connect-timeout 20 --max-time 30 -K $CFG "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks" | Out-String | ConvertFrom-Json
+    $H = curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks" | Out-String | ConvertFrom-Json
     foreach ($ID in @($H | Where-Object { $_.config.url -ceq $HOOK } | ForEach-Object { $_.id })) {
-      curl.exe -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks/$ID"
+      curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks/$ID"
       "replaced webhook $ID"
     }
     $W = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String((kubectl --kubeconfig $VKS_KUBECONFIG -n cicd-ci get secret cicd-webhook -o jsonpath='{.data.token}')))
     Set-Content -Encoding ascii -Path $BODY -Value ('{"type":"gitea","active":true,"events":["push"],"branch_filter":"main","config":{"url":"' + $HOOK + '","content_type":"json","secret":"' + $W + '"}}')
     Remove-Variable W
-    "webhook: $(curl.exe -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks")"
+    "webhook: $(curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks")"
   } finally {
     Remove-Item -Force $CFG, $BODY
   }
@@ -2569,7 +2576,7 @@ case "$GIT_SERVER" in
       printf 'user = "gitea-admin:%s"\n' "$P" > "$CFG"
       P=""
       for R in app deploy; do
-        curl -sS --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null -w "repository $R: %{http_code}\n" \
+        command curl -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null -w "repository $R: %{http_code}\n" \
           -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/$R"
       done
       rm -f "$CFG"
@@ -2604,7 +2611,7 @@ else
     P="$(printf '%s' "$HARBOR_ADMIN_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "admin:%s"\n' "$P" > "$CFG" )
   for U in "projects/$HARBOR_PROJECT/repositories/test-web-apps" "projects/$HARBOR_PROJECT"; do
-    curl -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null \
+    command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null \
       -w "Harbor ${U#projects/}: %{http_code}\n" -X DELETE "https://${HARBOR_FQDN}/api/v2.0/$U"
   done
   rm -f "$CFG"
@@ -2651,7 +2658,7 @@ if ($GIT_SERVER -eq 'gitea') {
       [IO.File]::WriteAllText($CFG, "user = `"gitea-admin:$P`"`n", (New-Object Text.UTF8Encoding $false))
       Remove-Variable P
       foreach ($R in 'app', 'deploy') {
-        "repository ${R}: $(curl.exe -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/$R")"
+        "repository ${R}: $(curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/$R")"
       }
     } finally {
       Remove-Item -Force $CFG
@@ -2687,7 +2694,7 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
   try {
     Set-Content -Encoding ascii -Path $CFG -Value "user = `"admin:$P`""
     foreach ($U in "projects/$HARBOR_PROJECT/repositories/test-web-apps", "projects/$HARBOR_PROJECT") {
-      $H = if ((curl.exe -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG -o NUL -D - --suppress-connect-headers -X DELETE "https://$HARBOR_FQDN/api/v2.0/$U" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
+      $H = if ((curl.exe -q -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -K $CFG -o NUL -D - --suppress-connect-headers -X DELETE "https://$HARBOR_FQDN/api/v2.0/$U" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
       "Harbor $($U -replace '^projects/', ''): $H"
     }
   } finally {
@@ -2724,6 +2731,15 @@ back to …` and `group cicd: none`; Harbor `404`.
   then run this again.
 - `Harbor cicd-demo: 412`: the project still holds something; delete it in Harbor's web page
   (**Projects** → `cicd-demo`), then run this again.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
+  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
+  there. In this terminal run
+  `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>,<supervisor-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>,<supervisor-host>'`), where
+  `<vks-api-host>` and `<supervisor-host>` are the hosts in the `server:` lines of your VKS cluster's and your
+  Supervisor's kubeconfig files, run this again, then `unset HTTPS_PROXY NO_PROXY` (Windows:
+  `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a login or its own CA: run it from a
+  machine that reaches Harbor directly.
 
 The local folders stay in `~/.config/vks-guides/cicd`; delete it if you do not need it.
 
