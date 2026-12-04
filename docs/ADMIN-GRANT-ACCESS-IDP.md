@@ -238,12 +238,13 @@ Kubernetes role in the vSphere Namespace (a RoleBinding `view:<prefix>:<group>`)
 - a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
   proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
   are ignored. A proxy set only there: in a new terminal, run
-  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>`, run both blocks there (the
-  password line first), then close that terminal. A proxy set in this terminal that your `.curlrc` alone
-  exempted vCenter from: run
-  `export NO_PROXY="<vcenter-host>,${NO_PROXY:-$no_proxy}" no_proxy="<vcenter-host>,${no_proxy:-$NO_PROXY}"`,
-  where `<vcenter-host>` is the address you set in `VCENTER_FQDN` at the top of the second block, and run both
-  blocks again. A proxy that needs a login or its own CA: run it from a machine that reaches vCenter directly.
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks there (the password line first), then close
+  that terminal. A proxy set in this terminal that your `.curlrc` alone exempted vCenter from: run
+  `export NO_PROXY="<vcenter-host>,${NO_PROXY:-$no_proxy}" no_proxy="<vcenter-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<vcenter-host>,$env:NO_PROXY"`), where `<vcenter-host>` is the address you set in
+  `VCENTER_FQDN` at the top of the second block, and run both blocks again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches vCenter directly.
 
 **Provider registered again:** after the provider was removed and registered again, run this block
 for each group again.
