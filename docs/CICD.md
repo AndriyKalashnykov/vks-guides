@@ -314,7 +314,7 @@ else
     P="$(printf '%s' "$HARBOR_ADMIN_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "admin:%s"\n' "$P" > "$CFG" )
   jq -nc --arg p "$HARBOR_PROJECT" '{project_name: $p, metadata: {public: "false"}}' \
-    | command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null -w 'project: %{http_code}\n' \
+    | SSLKEYLOGFILE= command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null -w 'project: %{http_code}\n' \
         -X POST -H 'Content-Type: application/json' --data-binary @- "https://${HARBOR_FQDN}/api/v2.0/projects"
   for R in push pull; do
     if [ "$R" = push ]; then
@@ -328,7 +328,7 @@ else
     fi
     J="$(jq -nc --arg r "$R" --arg p "$HARBOR_PROJECT" --argjson a "$A" '{name: $r, duration: 90, level: "project",
           permissions: [{kind: "project", namespace: $p, access: $a}]}' \
-      | command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
+      | SSLKEYLOGFILE= command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
           -X POST -H 'Content-Type: application/json' --data-binary @- "https://${HARBOR_FQDN}/api/v2.0/robots")"
     if ! printf '%s' "$J" | jq -e '.secret' >/dev/null 2>&1; then
       echo "FAILED: robot $R: $(printf '%s' "$J" | jq -r '.errors[0] | "\(.code) \(.message)"' 2>/dev/null)"
@@ -562,7 +562,7 @@ else
   P="$(printf '%s' "$GITEA_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
   printf 'user = "gitea-admin:%s"\n' "$P" > "$CFG"
   P=""
-  vks_api() { command curl -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K "$CFG" -H 'Content-Type: application/json' "$@"; }
+  vks_api() { SSLKEYLOGFILE= command curl -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K "$CFG" -H 'Content-Type: application/json' "$@"; }
   if [ "$(vks_api -o /dev/null -w '%{http_code}' "$GITEA_URL/api/v1/user")" != 200 ]; then
     echo "FAILED: Gitea did not accept gitea-admin and this password, or the port-forward is not running"
   else
@@ -2275,7 +2275,7 @@ EOF
     P="$(printf '%s' "$GITEA_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "gitea-admin:%s"\n' "$P" > "$CFG"
     P=""
-    vks_api() { command curl -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K "$CFG" -H 'Content-Type: application/json' "$@"; }
+    vks_api() { SSLKEYLOGFILE= command curl -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K "$CFG" -H 'Content-Type: application/json' "$@"; }
     for ID in $(vks_api "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks" | jq -r --arg u "$HOOK" '.[]? | select(.config.url == $u) | .id'); do
       vks_api -o /dev/null -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks/$ID" && echo "replaced webhook $ID"
     done
@@ -2581,7 +2581,7 @@ case "$GIT_SERVER" in
       printf 'user = "gitea-admin:%s"\n' "$P" > "$CFG"
       P=""
       for R in app deploy; do
-        command curl -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null -w "repository $R: %{http_code}\n" \
+        SSLKEYLOGFILE= command curl -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null -w "repository $R: %{http_code}\n" \
           -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/$R"
       done
       rm -f "$CFG"
@@ -2616,7 +2616,7 @@ else
     P="$(printf '%s' "$HARBOR_ADMIN_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "admin:%s"\n' "$P" > "$CFG" )
   for U in "projects/$HARBOR_PROJECT/repositories/test-web-apps" "projects/$HARBOR_PROJECT"; do
-    command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null \
+    SSLKEYLOGFILE= command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -o /dev/null \
       -w "Harbor ${U#projects/}: %{http_code}\n" -X DELETE "https://${HARBOR_FQDN}/api/v2.0/$U"
   done
   rm -f "$CFG"

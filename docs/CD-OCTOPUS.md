@@ -294,7 +294,7 @@ elif [ ! -s "$HOME/gitea-ca.pem" ]; then
   echo "MISSING: $HOME/gitea-ca.pem (GITEA.md, Over HTTPS, 4.)"
 else
   GA="$(printf '%s' "$GITEA_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
-  vks_api() { printf 'user = "gitea-admin:%s"\n' "$GA" | command curl -q -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" -K - -H 'Content-Type: application/json' "$@"; }
+  vks_api() { printf 'user = "gitea-admin:%s"\n' "$GA" | SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" -K - -H 'Content-Type: application/json' "$@"; }
   if [ "$(vks_api -o /dev/null -w '%{http_code}' "https://$GITEA_ADDRESS/api/v1/user")" != 200 ]; then
     echo "FAILED: Gitea did not accept gitea-admin and this password at https://$GITEA_ADDRESS"
   else
@@ -892,7 +892,7 @@ elif ! TD="$(umask 077 && mktemp -d)"; then
 elif ! B="$(vks_k get secret argocd-initial-admin-secret -o jsonpath='{.data.password}')" || [ -z "$B" ]; then
   echo "FAILED: cannot read ArgoCD's first admin password (a kubectl error above, if any, says why); $CD_DIR/argocd-project.token is as it was"
 else
-  vks_argocd_api() { command curl -q -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
+  vks_argocd_api() { SSLKEYLOGFILE= command curl -q -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
   vks_argocd_auth() { printf 'header = "Authorization: Bearer %s"\n' "$1"; }
   vks_code() { LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' "$TD/h" 2>/dev/null | tail -n 1; rm -f "$TD/h"; }
   vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
@@ -1513,7 +1513,7 @@ ENVIRONMENT="test"
 if ! command -v jq >/dev/null 2>&1; then echo "MISSING: jq (PREREQS.md)"
 elif [ -z "${OCTOPUS_API_KEY:-}" ]; then echo "STOPPED: type the Octopus API key first (step 7, 2.)"
 else
-  vks_octo() { printf 'header = "X-Octopus-ApiKey: %s"\n' "$OCTOPUS_API_KEY" | command curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$HOME/octopus-ca.pem" -K - "$@"; }
+  vks_octo() { printf 'header = "X-Octopus-ApiKey: %s"\n' "$OCTOPUS_API_KEY" | SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$HOME/octopus-ca.pem" -K - "$@"; }
   O="https://$OCTOPUS_ADDRESS/api/Spaces-1"
   if P="$(vks_octo -f "$O/projects/test-web-apps" | jq -er .Id)" \
      && R="$(vks_octo -f "$O/projects/$P/releases/$RELEASE" | jq -er .Id)" \
@@ -1860,7 +1860,7 @@ elif [ ! -s "$HOME/gitea-ca.pem" ]; then
   echo "MISSING: $HOME/gitea-ca.pem (GITEA.md, Over HTTPS, 4.)"
 else
   GA="$(printf '%s' "$GITEA_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
-  vks_api() { printf 'user = "gitea-admin:%s"\n' "$GA" | command curl -q -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" -K - -H 'Content-Type: application/json' "$@"; }
+  vks_api() { printf 'user = "gitea-admin:%s"\n' "$GA" | SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" -K - -H 'Content-Type: application/json' "$@"; }
   echo "repository app: $(vks_api -o /dev/null -w '%{http_code}' -d '{"name":"app","private":false,"default_branch":"main"}' "https://$GITEA_ADDRESS/api/v1/user/repos")"
   for F in Dockerfile index.html VERSION; do
     case "$F" in
@@ -2069,7 +2069,7 @@ elif vks_kc create secret generic gw-project-tokens --from-file=PROJECT_AUTH_TOK
   sleep 20; LOG="$(vks_kc logs deployment/octopus-argocd-gateway)" || LOG=FAILED
   L="$(printf '%s\n' "$LOG" | grep 'token status' | tail -1)"
   if [ -n "$L" ]; then printf '%s\n' "$L" | cut -c1-200; fi
-  vks_argocd_api() { command curl -q -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
+  vks_argocd_api() { SSLKEYLOGFILE= command curl -q -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
   if [ "$LOG" = FAILED ]; then
     echo "FAILED: cannot read the gateway's log (see the error above); the old tokens were kept"
   elif [ -z "$L" ]; then

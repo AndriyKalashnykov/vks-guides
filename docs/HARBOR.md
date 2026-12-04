@@ -1460,7 +1460,7 @@ else
   ( . "$HARBOR_DIR/secrets.env"
     P="$(printf '%s' "$HARBOR_ADMIN_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "admin:%s"\n' "$P" > "$CFG" )
-  R="$(command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" "https://${HARBOR_FQDN}/api/v2.0/users/current")"
+  R="$(SSLKEYLOGFILE= command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" "https://${HARBOR_FQDN}/api/v2.0/users/current")"
   rm -f "$CFG"
   if printf '%s' "$R" | jq -e '.username' >/dev/null 2>&1; then
     printf '%s' "$R" | jq -r '"logged in as \(.username), administrator: \(.sysadmin_flag)"'
@@ -1611,10 +1611,10 @@ else
     P="$(printf '%s' "$HARBOR_ADMIN_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
     printf 'user = "admin:%s"\n' "$P" > "$CFG" )
   jq -nc --arg p "$HARBOR_PROJECT" --arg pub "$HARBOR_PROJECT_PUBLIC" '{project_name: $p, metadata: {public: $pub}}' \
-    | command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
+    | SSLKEYLOGFILE= command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
         -X POST -H 'Content-Type: application/json' --data-binary @- \
         -o /dev/null -w 'create project: http=%{http_code}\n' "https://${HARBOR_FQDN}/api/v2.0/projects"
-  R="$(command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -H 'X-Is-Resource-Name: true' \
+  R="$(SSLKEYLOGFILE= command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" -H 'X-Is-Resource-Name: true' \
       "https://${HARBOR_FQDN}/api/v2.0/projects/${HARBOR_PROJECT}")"
   rm -f "$CFG"
   if printf '%s' "$R" | jq -e '.name' >/dev/null 2>&1; then
@@ -1723,7 +1723,7 @@ else
       permissions: [{kind: "project", namespace: $p,
         access: [{resource: "repository", action: "push"}, {resource: "repository", action: "pull"},
                  {resource: "artifact", action: "read"}, {resource: "artifact", action: "list"}]}]}' \
-    | command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
+    | SSLKEYLOGFILE= command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -K "$CFG" \
         -X POST -H 'Content-Type: application/json' --data-binary @- "https://${HARBOR_FQDN}/api/v2.0/robots")"
   rm -f "$CFG"
   if printf '%s' "$R" | jq -e '.secret' >/dev/null 2>&1; then

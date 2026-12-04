@@ -374,7 +374,7 @@ ACTION="install"
 
 VALUES="$CA_DIR/ca-clusterissuer-values.yaml"
 S=""
-vks_api() ( unset SSLKEYLOGFILE; command curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$VCENTER_CA" -K "$S/session" "$@" )
+vks_api() { SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$VCENTER_CA" -K "$S/session" "$@"; }
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
 elif ! S="$(mktemp -d)" || [ -z "$S" ]; then
@@ -387,7 +387,7 @@ elif [ "$ACTION" != install ] && [ "$ACTION" != update ]; then
   echo "FAILED: ACTION must be install or update"
 else
   B64="$(printf '%s:%s' "$SSO_USER" "$SSO_PASSWORD" | base64 | tr -d '\n')"; unset SSO_PASSWORD
-  TOK="$(unset SSLKEYLOGFILE; printf 'header = "Authorization: Basic %s"\n' "$B64" | command curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$VCENTER_CA" -X POST -K - "https://${VCENTER_FQDN}/api/session" | tr -d '"')"; unset B64
+  TOK="$(printf 'header = "Authorization: Basic %s"\n' "$B64" | SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$VCENTER_CA" -X POST -K - "https://${VCENTER_FQDN}/api/session" | tr -d '"')"; unset B64
   case "$TOK" in
     ""|*"{"*|*" "*) LOGIN="no"; TOK="$(printf '%s' "$TOK" | head -c 300)" ;;
     *) LOGIN="yes"; (umask 077; printf 'header = "vmware-api-session-id: %s"\n' "$TOK" > "$S/session") ;;
