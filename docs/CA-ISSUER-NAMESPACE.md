@@ -338,11 +338,11 @@ else
     case "$R" in *True*True*) break ;; esac
   done
   for n in inside outside; do
-    if kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "ca-check-$n-tls" -o go-template='{{index .data "tls.crt" | base64decode}}' > "$T/$n.crt" && [ -s "$T/$n.crt" ]; then
+    if kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "ca-check-$n-tls" -o go-template='{{with index .data "tls.crt"}}{{base64decode .}}{{end}}' > "$T/$n.crt" && [ -s "$T/$n.crt" ]; then
       echo "== $n:"
       openssl x509 -in "$T/$n.crt" -noout -subject -issuer -ext subjectAltName
       openssl verify -no-CApath -no-CAstore -CAfile "$ROOT_CRT" -untrusted "$T/$n.crt" "$T/$n.crt"
-      kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "ca-check-$n-tls" -o go-template='{{index .data "ca.crt" | base64decode}}' > "$T/$n-ca.crt"
+      kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "ca-check-$n-tls" -o go-template='{{with index .data "ca.crt"}}{{base64decode .}}{{end}}' > "$T/$n-ca.crt"
       printf 'ca.crt: '; openssl x509 -in "$T/$n-ca.crt" -noout -subject || echo "FAILED: no ca.crt in ca-check-$n-tls"
     else
       echo "FAILED: no certificate in ca-check-$n-tls after $((i*10)) s (Ready: $R)"
