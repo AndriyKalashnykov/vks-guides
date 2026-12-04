@@ -154,7 +154,8 @@ blocks; there is nothing to build.
   double-quoted word is safe): zsh reads a `$( )` only when it runs it, so `"$(printf %s M)"` runs `printf %s | most`.
   `function k` and a quoted name still leave every call alias-expanded; `unalias k` first fails in a zsh paste and
   removes the reader's alias. Older blocks are not yet changed, besides the sh blocks of KEYCLOAK-VKS steps 2 and 3,
-  NEXUS steps 1 and 3, OCTOPUS steps 1, 3 (its second block), 6 and 7, GITLAB step 1 and CICD step 6 (With GitLab), and
+  NEXUS steps 1 and 3, OCTOPUS steps 1, 3 (its second block), 6 and 7, GITLAB step 1, CICD steps 4 and 7 (With Gitea
+  and Tekton: the block that calls Gitea's API) and 6 (With GitLab), and
   the sh and PowerShell blocks of NEXUS steps 8 and 9 (the second block of each), OCTOPUS steps 9 (the terminal check)
   and 10, CD-OCTOPUS steps 6 and 12 (the token rotation), and TEKTON step 5 (Send a request). The walkbox runner starts
   each shell with `\unalias -a`, so a walkbox run does not test this: paste the block into `bash -i` and `zsh -i` with

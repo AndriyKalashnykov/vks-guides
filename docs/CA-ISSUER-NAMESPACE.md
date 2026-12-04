@@ -68,7 +68,7 @@ The steps:
 - a [Supervisor login](SUPERVISOR-LOGIN.md) for a user with the **Namespaces Edit** or
   **Namespaces Owner** role on the vSphere Namespace
   ([NAMESPACE.md step 4](NAMESPACE.md#4-give-users-a-role));
-- [kubectl](KUBECTL.md) and [openssl](PREREQS.md) 3. On macOS the built-in `openssl` (LibreSSL)
+- [kubectl](KUBECTL.md) and [openssl](PREREQS.md) 3 or later. On macOS the built-in `openssl` (LibreSSL)
   lacks what steps 2, 3, 5 and 8 use: install OpenSSL 3 with Homebrew (`brew install openssl@3`)
   and, in each terminal you use for this guide, run
   `PATH="$(brew --prefix openssl@3)/bin:$PATH"`;
@@ -133,12 +133,12 @@ ROOT_CN="Example root CA"
 CA_HOME="$HOME/vks-ca"
 DAYS=3650
 
-case "$(openssl version)" in
-  "OpenSSL 3"*) OSSL=ok ;;
+case "$(openssl verify -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
   *) OSSL=old ;;
 esac
 if [ "$OSSL" != ok ]; then
-  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 (Prerequisites)"
+  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites)"
 elif [ -e "$CA_HOME/root.crt" ] || [ -e "$CA_HOME/root.key" ]; then
   echo "FAILED: $CA_HOME already holds a root CA; it was not replaced"
 else
@@ -160,7 +160,7 @@ fi
 `subject=CN=Example root CA` (your `ROOT_CN`; OpenSSL builds differ in the spaces) and `notAfter=` with the date it ends.
 
 **If not:**
-- `FAILED: this openssl is …`: on macOS, install OpenSSL 3 and set `PATH` as in Prerequisites; a
+- `FAILED: this openssl is …`: install OpenSSL 3 or later (on macOS as in Prerequisites); a
   `not found` line for `openssl`: install it ([PREREQS.md](PREREQS.md)).
 - `FAILED: … already holds a root CA`: use that root CA in step 3, or set `CA_HOME` to another
   folder.
@@ -190,12 +190,12 @@ ROOT_KEY="$HOME/vks-ca/root.key"
 CA_DIR="$HOME/vks-ca/$VSPHERE_NAMESPACE"
 DAYS=1095
 
-case "$(openssl version)" in
-  "OpenSSL 3"*) OSSL=ok ;;
+case "$(openssl verify -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
   *) OSSL=old ;;
 esac
 if [ "$OSSL" != ok ]; then
-  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 (Prerequisites)"
+  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites)"
 elif [ -e "$CA_DIR/intermediate.crt" ]; then
   echo "FAILED: $CA_DIR/intermediate.crt exists; this folder has an intermediate CA already"
 elif [ ! -s "$ROOT_CRT" ] || [ ! -s "$ROOT_KEY" ]; then
@@ -314,13 +314,13 @@ APPS_ZONE="apps.example.com"
 OUTSIDE_NAME="vcenter.example.com"
 ROOT_CRT="$HOME/vks-ca/root.crt"
 
-case "$(openssl version)" in
-  "OpenSSL 3"*) OSSL=ok ;;
+case "$(openssl verify -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
   *) OSSL=old ;;
 esac
 T="$(mktemp -d)"
 if [ "$OSSL" != ok ]; then
-  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 (Prerequisites); nothing was created"
+  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites); nothing was created"
 elif ! L="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get certificates.cert-manager.io,secrets ca-check-inside ca-check-outside ca-check-inside-tls ca-check-outside-tls --ignore-not-found -o name)"; then
   echo "FAILED: cannot read the namespace (see the error above); nothing was created"
 elif [ -n "$L" ]; then
@@ -341,7 +341,7 @@ else
     if kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "ca-check-$n-tls" -o go-template='{{index .data "tls.crt" | base64decode}}' > "$T/$n.crt" && [ -s "$T/$n.crt" ]; then
       echo "== $n:"
       openssl x509 -in "$T/$n.crt" -noout -subject -issuer -ext subjectAltName
-      openssl verify -CAfile "$ROOT_CRT" -untrusted "$T/$n.crt" "$T/$n.crt"
+      openssl verify -no-CApath -no-CAstore -CAfile "$ROOT_CRT" -untrusted "$T/$n.crt" "$T/$n.crt"
       kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "ca-check-$n-tls" -o go-template='{{index .data "ca.crt" | base64decode}}' > "$T/$n-ca.crt"
       printf 'ca.crt: '; openssl x509 -in "$T/$n-ca.crt" -noout -subject || echo "FAILED: no ca.crt in ca-check-$n-tls"
     else
