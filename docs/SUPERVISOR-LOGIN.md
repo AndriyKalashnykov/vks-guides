@@ -941,7 +941,7 @@ if ((Test-Path $VKS_KUBECONFIG) -and (Get-Item $VKS_KUBECONFIG).Length -gt 0 -an
 } else {
   $global:LASTEXITCODE = $null
   $KC = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $VSPHERE_NAMESPACE get secret "${VKS_CLUSTER}-kubeconfig" `
-    -o go-template='{{with index .data "value"}}{{base64decode .}}{{end}}'
+    -o go-template='{{with .data.value}}{{base64decode .}}{{end}}'
   if ($LASTEXITCODE -eq 0 -and $KC) {
     Set-Content -Encoding ascii -Path "$VKS_KUBECONFIG.new" -Value $KC
     kubectl --kubeconfig "$VKS_KUBECONFIG.new" config view *> $null
