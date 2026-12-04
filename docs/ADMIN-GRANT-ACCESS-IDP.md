@@ -183,13 +183,13 @@ if (-not $SSO_PASSWORD -or $SSO_PASSWORD.Length -eq 0) {
 } else {
   $B64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${SSO_USER}:" + [Net.NetworkCredential]::new('', $SSO_PASSWORD).Password))
   Remove-Variable SSO_PASSWORD
-  $TOK = ("header = `"Authorization: Basic $B64`"" | curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $VCENTER_CA -X POST -K - "https://$VCENTER_FQDN/api/session") -replace '"', ''
+  $TOK = ("header = `"Authorization: Basic $B64`"" | curl.exe -q -sS --connect-timeout 20 --ssl-no-revoke --cacert $VCENTER_CA -X POST -K - "https://$VCENTER_FQDN/api/session") -replace '"', ''
   Remove-Variable B64
-  function api { "header = `"vmware-api-session-id: $TOK`"" | curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $VCENTER_CA -K - @args }
+  function vks_api { "header = `"vmware-api-session-id: $TOK`"" | curl.exe -q -sS --connect-timeout 20 --ssl-no-revoke --cacert $VCENTER_CA -K - @args }
   $LOGIN = ("$TOK" -ne '' -and "$TOK" -notmatch '[{ ]')
   $SUP = $null; $IDP = $null
-  if ($LOGIN) { try { $SUP = (api "https://$VCENTER_FQDN/api/vcenter/namespaces/instances/v2/$VSPHERE_NAMESPACE" | ConvertFrom-Json).supervisor } catch { } }
-  if ($SUP) { $IDP = (@(api "https://$VCENTER_FQDN/api/vcenter/namespace-management/supervisors/$SUP/identity/providers" | ConvertFrom-Json) | Where-Object { $_.display_name -eq $IDP_NAME }).provider }
+  if ($LOGIN) { try { $SUP = (vks_api "https://$VCENTER_FQDN/api/vcenter/namespaces/instances/v2/$VSPHERE_NAMESPACE" | ConvertFrom-Json).supervisor } catch { } }
+  if ($SUP) { $IDP = (@(vks_api "https://$VCENTER_FQDN/api/vcenter/namespace-management/supervisors/$SUP/identity/providers" | ConvertFrom-Json) | Where-Object { $_.display_name -eq $IDP_NAME }).provider }
   $URL = "https://$VCENTER_FQDN/api/vcenter/namespaces/instances/$VSPHERE_NAMESPACE/access/no-domain/${KC_GROUP}?type=GROUP"
   if (-not $LOGIN) {
     "FAILED: no vCenter session: the sign-in was refused or vCenter was not reached (answer: $TOK); a refused sign-in counts toward the SSO lock-out, so wait before you try again; nothing was changed"
@@ -199,17 +199,17 @@ if (-not $SSO_PASSWORD -or $SSO_PASSWORD.Length -eq 0) {
     "FAILED: no identity provider $IDP_NAME on the Supervisor of $VSPHERE_NAMESPACE (step 1); nothing was changed"
   } else {
     if ($ROLE -eq "REMOVE") {
-      api -X DELETE $URL
+      vks_api -X DELETE $URL
     } else {
-      $METHOD = "POST"; if ((api $URL) -match '"role"') { $METHOD = "PUT" }
+      $METHOD = "POST"; if ((vks_api $URL) -match '"role"') { $METHOD = "PUT" }
       $BODY = Join-Path $env:TEMP ([guid]::NewGuid())
       Set-Content -Encoding ascii -Path $BODY -Value (@{ role = $ROLE; identity_provider = $IDP } | ConvertTo-Json -Compress)
-      api -X $METHOD -H "Content-Type: application/json" --data-binary "@$BODY" $URL
+      vks_api -X $METHOD -H "Content-Type: application/json" --data-binary "@$BODY" $URL
       Remove-Item -Force $BODY
     }
-    "now: $(api $URL)"
+    "now: $(vks_api $URL)"
   }
-  if ($LOGIN) { api -X DELETE "https://$VCENTER_FQDN/api/session" | Out-Null }; Remove-Variable TOK
+  if ($LOGIN) { vks_api -X DELETE "https://$VCENTER_FQDN/api/session" | Out-Null }; Remove-Variable TOK
 }
 ```
 
@@ -236,8 +236,8 @@ Kubernetes role in the vSphere Namespace (a RoleBinding `view:<prefix>:<group>`)
   Supervisor; check `IDP_NAME` (step 1), or register it first
   ([KEYCLOAK-VKS.md step 11](KEYCLOAK-VKS.md#11-register-keycloak-with-the-supervisor-optional)).
 - a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
-  proxy is in the way: this block reads no `.curlrc`, so its `proxy` and `noproxy` lines are ignored. A proxy
-  set only there: in a new terminal, run
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
   `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>`, run both blocks there (the
   password line first), then close that terminal. A proxy set in this terminal that your `.curlrc` alone
   exempted vCenter from: run

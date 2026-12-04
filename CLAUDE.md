@@ -188,9 +188,9 @@ blocks; there is nothing to build.
   `FAILED: …` line names the HTTP status, so that a refusal with an empty body still says something. A reason
   that quotes a password the block holds is withheld (`vks_holds`: NEXUS steps 8 and 9, OCTOPUS steps 9 and 10,
   CD-OCTOPUS steps 6 and 12). No guide block or example sends a request body with `curl -f` (scanned 2026-12-01).
-  An sh curl that carries a credential (a password, token, cookie or a `-K` file with one) is
-  `SSLKEYLOGFILE= command curl -q …`, with nothing after the `=`; no PowerShell twin (Schannel
-  writes no key log).
+  An sh curl that sends or receives a credential (a password, token, cookie or a `-K` file with one) is
+  `SSLKEYLOGFILE= command curl -q …`, with nothing after the `=`; no PowerShell twin: Windows' own curl.exe
+  (Schannel) writes no key log (scanned 2026-12-04: 27 of 27).
 - A check whose output goes through `sed`/`grep` to print its result also prints `FAILED: …` when that result
   is missing: a tool that fails before the pipe leaves the reader with no line at all. OCTOPUS step 8 piped
   `curl --http2 -v` into `sed`, and on Photon OS 5 (curl 8.22 without HTTP/2) printed nothing (#257). Prefer a
