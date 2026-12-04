@@ -97,11 +97,11 @@ VKS_CLUSTER="my-app-cluster"
 SUPERVISOR_CONTEXT="supervisor"
 SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
 
-c() { curl -sS --connect-timeout 20 --max-time 30 "$@"; }
-V="$(c --cacert "$HOME/octopus-ca.pem" "https://$OCTOPUS_ADDRESS/api" | sed -n 's/.*"Version": *"\([^"]*\)".*/\1/p')"
+vks_fetch() { curl -sS --connect-timeout 20 --max-time 30 "$@"; }
+V="$(vks_fetch --cacert "$HOME/octopus-ca.pem" "https://$OCTOPUS_ADDRESS/api" | sed -n 's/.*"Version": *"\([^"]*\)".*/\1/p')"
 if [ -n "$V" ]; then echo "Octopus: $V"; else echo "FAILED: Octopus did not return its version"; fi
-echo "Nexus: $(c --cacert "$HOME/nexus-ca.pem" -o /dev/null -w '%{http_code}' "https://$NEXUS_REGISTRY/service/rest/v1/status")"
-echo "Gitea: $(c --cacert "$HOME/gitea-ca.pem" -o /dev/null -w '%{http_code}' "https://$GITEA_ADDRESS/api/v1/version")"
+echo "Nexus: $(vks_fetch --cacert "$HOME/nexus-ca.pem" -o /dev/null -w '%{http_code}' "https://$NEXUS_REGISTRY/service/rest/v1/status")"
+echo "Gitea: $(vks_fetch --cacert "$HOME/gitea-ca.pem" -o /dev/null -w '%{http_code}' "https://$GITEA_ADDRESS/api/v1/version")"
 kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd argocd-1 -o jsonpath='ArgoCD: {.status.phase} https://{.status.externalIP}{"\n"}'
 kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get managedentities.argocd-service.vsphere.vmware.com "vks-${VSPHERE_NAMESPACE}-${VKS_CLUSTER}" -o jsonpath='ArgoCD destination: {.status.phase}{"\n"}'
 ```
@@ -121,16 +121,16 @@ $VKS_CLUSTER = "my-app-cluster"
 $SUPERVISOR_CONTEXT = "supervisor"
 $SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
 
-function c($CA, $ADDR, $NAME, $URLPATH) {
+function vks_fetch($CA, $ADDR, $NAME, $URLPATH) {
   $RV = @(); if ($ADDR -match '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') { $RV = '--resolve', "${NAME}:443:$ADDR"; $ADDR = $NAME }
   curl.exe -sS --connect-timeout 20 --max-time 30 --ssl-no-revoke --cacert $CA @RV -D - --suppress-connect-headers "https://$ADDR$URLPATH" | Out-String
 }
-function hc($T) { if ($T -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' } }
-$O = c "$HOME\octopus-ca.pem" $OCTOPUS_ADDRESS 'octopus-web.octopus.svc' '/api'
+function vks_status($T) { if ($T -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' } }
+$O = vks_fetch "$HOME\octopus-ca.pem" $OCTOPUS_ADDRESS 'octopus-web.octopus.svc' '/api'
 $V = if ($O -match '"Version": *"([^"]*)"') { $Matches[1] } else { '' }
 if ($V) { "Octopus: $V" } else { "FAILED: Octopus did not return its version" }
-"Nexus: $(hc (c "$HOME\nexus-ca.pem" $NEXUS_REGISTRY 'nexus.nexus.svc' '/service/rest/v1/status'))"
-"Gitea: $(hc (c "$HOME\gitea-ca.pem" $GITEA_ADDRESS 'gitea-https.gitea.svc' '/api/v1/version'))"
+"Nexus: $(vks_status (vks_fetch "$HOME\nexus-ca.pem" $NEXUS_REGISTRY 'nexus.nexus.svc' '/service/rest/v1/status'))"
+"Gitea: $(vks_status (vks_fetch "$HOME\gitea-ca.pem" $GITEA_ADDRESS 'gitea-https.gitea.svc' '/api/v1/version'))"
 kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd argocd-1 -o 'jsonpath=ArgoCD: {.status.phase} https://{.status.externalIP}{''\n''}'
 kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get managedentities.argocd-service.vsphere.vmware.com "vks-${VSPHERE_NAMESPACE}-${VKS_CLUSTER}" -o 'jsonpath=ArgoCD destination: {.status.phase}{''\n''}'
 ```
