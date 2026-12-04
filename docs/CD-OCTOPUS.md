@@ -884,7 +884,7 @@ elif ! TD="$(umask 077 && mktemp -d)"; then
 elif ! B="$(vks_k get secret argocd-initial-admin-secret -o jsonpath='{.data.password}')" || [ -z "$B" ]; then
   echo "FAILED: cannot read ArgoCD's first admin password (a kubectl error above, if any, says why); $CD_DIR/argocd-project.token is as it was"
 else
-  vks_argocd_api() { curl -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
+  vks_argocd_api() { command curl -q -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
   vks_argocd_auth() { printf 'header = "Authorization: Bearer %s"\n' "$1"; }
   vks_code() { LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' "$TD/h" 2>/dev/null | tail -n 1; rm -f "$TD/h"; }
   vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
@@ -984,18 +984,18 @@ if (-not $PRIVATE) {
     if ($LASTEXITCODE -ne 0 -or -not $B) { throw "cannot read ArgoCD's first admin password (a kubectl error above, if any, says why)" }
     $P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$B"))
     [IO.File]::WriteAllText("$CD_DIR\login.json", (@{ username = 'admin'; password = $P } | ConvertTo-Json -Compress))
-    $S = curl.exe @AC -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String
+    $S = curl.exe -q @AC -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String
     $C = vks_code
     $AT = "$((vks_json $S).token)"
     if (-not $AT) { throw "ArgoCD did not sign admin in: $(vks_why $C $S $P)" }
     [IO.File]::WriteAllText("$CD_DIR\admin.cfg", "header = `"Authorization: Bearer $AT`"`n")
     [IO.File]::WriteAllText("$CD_DIR\body.json", (@{ id = "octopus-gateway-$(Get-Date -Format yyyyMMddHHmmss)"; expiresIn = 7776000 } | ConvertTo-Json -Compress))
-    $M = curl.exe @AC -K "$CD_DIR\admin.cfg" -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\body.json" https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token | Out-String
+    $M = curl.exe -q @AC -K "$CD_DIR\admin.cfg" -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\body.json" https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token | Out-String
     $C = vks_code
     $MT = "$((vks_json $M).token)"
     if ($MT) { [IO.File]::WriteAllText($NEW, $MT) } else { "FAILED: ArgoCD made no token: $(vks_why $C $M); $CD_DIR\argocd-project.token is as it was" }
     $global:LASTEXITCODE = $null
-    curl.exe @AC -f -K "$CD_DIR\admin.cfg" -X DELETE -o NUL https://argocd-server/api/v1/session
+    curl.exe -q @AC -f -K "$CD_DIR\admin.cfg" -X DELETE -o NUL https://argocd-server/api/v1/session
     if ($LASTEXITCODE -ne 0) { "NOTE: ArgoCD sign-out failed (the session ends by itself)" }
   } catch {
     Remove-Item -Force -ErrorAction SilentlyContinue $NEW
@@ -1009,7 +1009,7 @@ if (-not $PRIVATE) {
   $N = $null
   if ($PT) {
     $global:LASTEXITCODE = $null
-    $L = curl.exe @AC -f -K "$CD_DIR\project.cfg" https://argocd-server/api/v1/applications | Out-String
+    $L = curl.exe -q @AC -f -K "$CD_DIR\project.cfg" https://argocd-server/api/v1/applications | Out-String
     if ($LASTEXITCODE -eq 0) { try { $J = $L | ConvertFrom-Json -ErrorAction Stop; $N = if ($J.items) { @($J.items).Count } else { 0 } } catch { } }
   }
   if ($null -ne $N) {
@@ -1066,6 +1066,9 @@ prints the same; the earlier token keeps working until it ends (step 12 removes 
      password in the Secret `argocd-initial-admin-secret`, which still holds the old one, and stop with
      `FAILED: ArgoCD did not sign admin in`. The next rotation (step 12) needs the current password
      there.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach ArgoCD only through a proxy: this block reaches
+  ArgoCD by a name only this machine resolves, which a proxy cannot carry; run it from a machine that reaches
+  ArgoCD directly.
 
 ## 7. Connect Octopus to ArgoCD (the gateway)
 
