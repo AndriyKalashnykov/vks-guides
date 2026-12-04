@@ -31,7 +31,8 @@ if [ -e "$BUILTIN_ADMIN_KUBECONFIG" ] \
   echo "FAILED: $BUILTIN_ADMIN_KUBECONFIG holds another login, not this cluster's; it is kept"
 elif ( umask 077
      kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "${VKS_CLUSTER}-kubeconfig" \
-       -o go-template='{{.data.value | base64decode}}' > "$BUILTIN_ADMIN_KUBECONFIG.new" ) \
+       -o go-template='{{with index .data "value"}}{{base64decode .}}{{end}}' > "$BUILTIN_ADMIN_KUBECONFIG.new" ) \
+   && [ -s "$BUILTIN_ADMIN_KUBECONFIG.new" ] \
    && kubectl --kubeconfig "$BUILTIN_ADMIN_KUBECONFIG.new" config view >/dev/null 2>&1; then
   mv "$BUILTIN_ADMIN_KUBECONFIG.new" "$BUILTIN_ADMIN_KUBECONFIG"
   kubectl --kubeconfig "$BUILTIN_ADMIN_KUBECONFIG" config view --raw -o jsonpath='{.users[0].user.client-certificate-data}' \

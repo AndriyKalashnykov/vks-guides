@@ -909,7 +909,8 @@ if [ -s "$VKS_KUBECONFIG" ] \
   echo "FAILED: $VKS_KUBECONFIG holds another login, not this cluster's; it is kept"
 elif ( umask 077
      kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "${VKS_CLUSTER}-kubeconfig" \
-       -o go-template='{{.data.value | base64decode}}' > "$VKS_KUBECONFIG.new" ) \
+       -o go-template='{{with index .data "value"}}{{base64decode .}}{{end}}' > "$VKS_KUBECONFIG.new" ) \
+   && [ -s "$VKS_KUBECONFIG.new" ] \
    && kubectl --kubeconfig "$VKS_KUBECONFIG.new" config view >/dev/null 2>&1; then
   if mv -f "$VKS_KUBECONFIG.new" "$VKS_KUBECONFIG"; then
     kubectl --kubeconfig "$VKS_KUBECONFIG" get nodes
@@ -940,7 +941,7 @@ if ((Test-Path $VKS_KUBECONFIG) -and (Get-Item $VKS_KUBECONFIG).Length -gt 0 -an
 } else {
   $global:LASTEXITCODE = $null
   $KC = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $VSPHERE_NAMESPACE get secret "${VKS_CLUSTER}-kubeconfig" `
-    -o go-template='{{.data.value | base64decode}}'
+    -o go-template='{{with index .data "value"}}{{base64decode .}}{{end}}'
   if ($LASTEXITCODE -eq 0 -and $KC) {
     Set-Content -Encoding ascii -Path "$VKS_KUBECONFIG.new" -Value $KC
     kubectl --kubeconfig "$VKS_KUBECONFIG.new" config view *> $null
