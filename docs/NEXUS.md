@@ -1144,10 +1144,10 @@ U="https://${NEXUS_REGISTRY}/service/rest/v1"
 vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
 vks_cfg() { printf 'user = "admin:%s"\n' "$(vks_esc "$1")" > "$T/admin.cfg"; }
-vks_nx() { curl -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
+vks_nx() { command curl -q -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
 vks_send() {
   rm -f "$T/answer"
-  C="$(curl -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
+  C="$(command curl -q -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
     | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
   case "$C" in
     2??) return 0 ;;
@@ -1208,10 +1208,10 @@ $OutputEncoding = New-Object Text.UTF8Encoding $false
 function vks_esc($s) { "$s".Replace('\', '\\').Replace('"', '\"') }
 function vks_holds($t, $s) { $s -and ($t.Contains("$s") -or $t.Contains((vks_esc $s))) }
 function vks_cfg($p) { [IO.File]::WriteAllText("$T\admin.cfg", "user = `"admin:$(vks_esc $p)`"`n") }
-function vks_nx { $input | curl.exe -fsS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV @args }
+function vks_nx { $input | curl.exe -q -fsS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV @args }
 function vks_send($m, $ct, $path) {
   Remove-Item -Force -ErrorAction SilentlyContinue "$T\answer"
-  $h = $input | curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV -X $m -H "Content-Type: $ct" -d '@-' -o "$T\answer" -D - --suppress-connect-headers "$U/$path" | Out-String
+  $h = $input | curl.exe -q -sS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV -X $m -H "Content-Type: $ct" -d '@-' -o "$T\answer" -D - --suppress-connect-headers "$U/$path" | Out-String
   $c = if ($h -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
   if (-not $c) { "FAILED: Nexus did not answer $m $path (see the error above)" } elseif ($c -notlike '2*') {
     $w = ''; if (Test-Path "$T\answer") { $w = [IO.File]::ReadAllText("$T\answer") }
@@ -1270,6 +1270,15 @@ Remove-Variable -ErrorAction SilentlyContinue NEXUS_ADMIN_PASSWORD
   Nexus answers (step 6).
 - `MISSING: …nexus-ca.pem`, `SSL certificate problem` or `curl: (60)`: run step 7, then both blocks
   again.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Nexus through a proxy set only in your `.curlrc`
+  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
+  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
+  host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks again, then
+  `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
+  login or its own CA: run it from a machine that reaches Nexus directly. On Windows with an IP address in
+  `NEXUS_REGISTRY`, a proxy cannot carry the calls, which then use a name only this machine resolves: run it
+  from a machine that reaches Nexus directly.
 
 ## 9. Create the Docker repository, a push user and a pull user
 
@@ -1317,10 +1326,10 @@ U="https://${NEXUS_REGISTRY}/service/rest/v1"
 V="nx-repository-view-docker-${NEXUS_REPO}"
 vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
-vks_nx() { curl -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
+vks_nx() { command curl -q -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
 vks_send() {
   rm -f "$T/answer"
-  C="$(curl -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
+  C="$(command curl -q -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
     | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
   case "$C" in
     2??) return 0 ;;
@@ -1398,10 +1407,10 @@ $OutputEncoding = New-Object Text.UTF8Encoding $false
 function vks_esc($s) { "$s".Replace('\', '\\').Replace('"', '\"') }
 function vks_holds($t, $s) { $s -and ($t.Contains("$s") -or $t.Contains((vks_esc $s))) }
 function vks_plain($s) { [Net.NetworkCredential]::new('', $s).Password }
-function vks_nx { $input | curl.exe -fsS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV @args }
+function vks_nx { $input | curl.exe -q -fsS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV @args }
 function vks_send($m, $ct, $path) {
   Remove-Item -Force -ErrorAction SilentlyContinue "$T\answer"
-  $h = $input | curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV -X $m -H "Content-Type: $ct" -d '@-' -o "$T\answer" -D - --suppress-connect-headers "$U/$path" | Out-String
+  $h = $input | curl.exe -q -sS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA -K "$T\admin.cfg" @RV -X $m -H "Content-Type: $ct" -d '@-' -o "$T\answer" -D - --suppress-connect-headers "$U/$path" | Out-String
   $c = if ($h -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
   if (-not $c) { "FAILED: Nexus did not answer $m $path (see the error above)" } elseif ($c -notlike '2*') {
     $w = ''; if (Test-Path "$T\answer") { $w = [IO.File]::ReadAllText("$T\answer") }
@@ -1474,6 +1483,13 @@ with `read` and `browse`.
   again.
 - `repository:` with `pathEnabled` `null`: the repository was made without path-based routing (for
   example in the web page). Delete it in **Settings** → **Repositories** and run this block again.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Nexus through a proxy set only in your `.curlrc`
+  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
+  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks again, then `unset HTTPS_PROXY` (Windows:
+  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
+  Nexus directly. On Windows with an IP address in `NEXUS_REGISTRY`, a proxy cannot carry the calls, which
+  then use a name only this machine resolves: run it from a machine that reaches Nexus directly.
 
 ## 10. Trust Nexus and push an image
 

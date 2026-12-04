@@ -284,7 +284,7 @@ NEXUS_REPO="apps"
 VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 CD_DIR="$HOME/.config/vks-guides/cd-octopus"
 
-gx() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n gitea exec deployment/gitea -- gitea admin user "$@"; }
+vks_gx() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n gitea exec deployment/gitea -- gitea admin user "$@"; }
 mkdir -p "$CD_DIR" && chmod 700 "$CD_DIR"
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
@@ -294,11 +294,11 @@ elif [ ! -s "$HOME/gitea-ca.pem" ]; then
   echo "MISSING: $HOME/gitea-ca.pem (GITEA.md, Over HTTPS, 4.)"
 else
   GA="$(printf '%s' "$GITEA_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
-  api() { printf 'user = "gitea-admin:%s"\n' "$GA" | curl -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" -K - -H 'Content-Type: application/json' "$@"; }
-  if [ "$(api -o /dev/null -w '%{http_code}' "https://$GITEA_ADDRESS/api/v1/user")" != 200 ]; then
+  vks_api() { printf 'user = "gitea-admin:%s"\n' "$GA" | command curl -q -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" -K - -H 'Content-Type: application/json' "$@"; }
+  if [ "$(vks_api -o /dev/null -w '%{http_code}' "https://$GITEA_ADDRESS/api/v1/user")" != 200 ]; then
     echo "FAILED: Gitea did not accept gitea-admin and this password at https://$GITEA_ADDRESS"
   else
-    echo "repository deploy: $(api -o /dev/null -w '%{http_code}' -d '{"name":"deploy","private":true,"default_branch":"main"}' "https://$GITEA_ADDRESS/api/v1/user/repos")"
+    echo "repository deploy: $(vks_api -o /dev/null -w '%{http_code}' -d '{"name":"deploy","private":true,"default_branch":"main"}' "https://$GITEA_ADDRESS/api/v1/user/repos")"
     for E in dev test prod; do
       for F in deployment service; do
         if [ "$F" = deployment ]; then
@@ -307,26 +307,26 @@ else
           Y="$(printf 'apiVersion: v1\nkind: Service\nmetadata:\n  name: test-web-apps\nspec:\n  type: LoadBalancer\n  selector:\n    app.kubernetes.io/name: test-web-apps\n  ports:\n    - name: http\n      port: 80\n      targetPort: http\n')"
         fi
         B="$(jq -n --arg c "$(printf '%s\n' "$Y" | base64 | tr -d '\n')" --arg f "envs/$E/$F.yaml" '{content: $c, message: "add \($f)", branch: "main"}')"
-        api -o /dev/null -w "  envs/$E/$F.yaml: %{http_code}\n" --data-binary "$B" "https://$GITEA_ADDRESS/api/v1/repos/gitea-admin/deploy/contents/envs/$E/$F.yaml"
+        vks_api -o /dev/null -w "  envs/$E/$F.yaml: %{http_code}\n" --data-binary "$B" "https://$GITEA_ADDRESS/api/v1/repos/gitea-admin/deploy/contents/envs/$E/$F.yaml"
       done
     done
     for U in octopus argocd; do
-      if gx list | awk -v u="$U" '$2 == u { f = 1 } END { exit !f }'; then
+      if vks_gx list | awk -v u="$U" '$2 == u { f = 1 } END { exit !f }'; then
         echo "user $U: exists, kept"
       else
-        gx create --username "$U" --email "$U@localhost" --random-password --must-change-password=false >/dev/null && echo "user $U: created"
-        api -o /dev/null -w "user $U may create no repositories: %{http_code}\n" -X PATCH \
+        vks_gx create --username "$U" --email "$U@localhost" --random-password --must-change-password=false >/dev/null && echo "user $U: created"
+        vks_api -o /dev/null -w "user $U may create no repositories: %{http_code}\n" -X PATCH \
           --data-binary "$(jq -n --arg u "$U" '{source_id: 0, login_name: $u, max_repo_creation: 0}')" "https://$GITEA_ADDRESS/api/v1/admin/users/$U"
       fi
     done
-    echo "octopus writes deploy: $(api -o /dev/null -w '%{http_code}' -X PUT -d '{"permission":"write"}' "https://$GITEA_ADDRESS/api/v1/repos/gitea-admin/deploy/collaborators/octopus")"
-    echo "argocd reads deploy: $(api -o /dev/null -w '%{http_code}' -X PUT -d '{"permission":"read"}' "https://$GITEA_ADDRESS/api/v1/repos/gitea-admin/deploy/collaborators/argocd")"
+    echo "octopus writes deploy: $(vks_api -o /dev/null -w '%{http_code}' -X PUT -d '{"permission":"write"}' "https://$GITEA_ADDRESS/api/v1/repos/gitea-admin/deploy/collaborators/octopus")"
+    echo "argocd reads deploy: $(vks_api -o /dev/null -w '%{http_code}' -X PUT -d '{"permission":"read"}' "https://$GITEA_ADDRESS/api/v1/repos/gitea-admin/deploy/collaborators/argocd")"
     for U in octopus argocd; do
       if [ -s "$CD_DIR/gitea-$U.token" ]; then
         echo "token for $U: kept"
       else
         [ "$U" = octopus ] && S=write:repository || S=read:repository
-        ( umask 077; gx generate-access-token --username "$U" --token-name "cd-octopus-$(date +%Y%m%d%H%M%S)" --scopes "$S" --raw \
+        ( umask 077; vks_gx generate-access-token --username "$U" --token-name "cd-octopus-$(date +%Y%m%d%H%M%S)" --scopes "$S" --raw \
             | tr -d '\r\n' > "$CD_DIR/gitea-$U.token.new" )
         if grep -Eq '^[0-9a-f]{40}$' "$CD_DIR/gitea-$U.token.new"; then
           mv "$CD_DIR/gitea-$U.token.new" "$CD_DIR/gitea-$U.token" && echo "token for $U: saved"
@@ -430,9 +430,9 @@ $YAML = @{
 }
 $GH = $GITEA_ADDRESS; $RV = @()
 if ($GITEA_ADDRESS -match '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') { $GH = 'gitea-https.gitea.svc'; $RV = '--resolve', "${GH}:443:$GITEA_ADDRESS" }
-function api { curl.exe -sS --connect-timeout 20 --max-time 30 --ssl-no-revoke --cacert "$HOME\gitea-ca.pem" -K "$CD_DIR\gitea-admin.cfg" @RV -H 'Content-Type: application/json' -o NUL -D - --suppress-connect-headers @args | Out-String }
-function hc($T) { if ($T -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' } }
-function body($O) { [IO.File]::WriteAllText("$CD_DIR\body.json", ($O | ConvertTo-Json -Compress)) }
+function vks_api { curl.exe -q -sS --connect-timeout 20 --max-time 30 --ssl-no-revoke --cacert "$HOME\gitea-ca.pem" -K "$CD_DIR\gitea-admin.cfg" @RV -H 'Content-Type: application/json' -o NUL -D - --suppress-connect-headers @args | Out-String }
+function vks_hc($T) { if ($T -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' } }
+function vks_body($O) { [IO.File]::WriteAllText("$CD_DIR\body.json", ($O | ConvertTo-Json -Compress)) }
 New-Item -ItemType Directory -Force -Path $CD_DIR | Out-Null
 $global:LASTEXITCODE = $null
 $ME = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -448,15 +448,15 @@ if ($LASTEXITCODE -ne 0) {
     $P = [Net.NetworkCredential]::new('', $GITEA_PASSWORD).Password.Replace('\', '\\').Replace('"', '\"')
     [IO.File]::WriteAllText("$CD_DIR\gitea-admin.cfg", "user = `"gitea-admin:$P`"`n")
     Remove-Variable P
-    if ((hc (api "https://$GH/api/v1/user")) -ne '200') {
+    if ((vks_hc (vks_api "https://$GH/api/v1/user")) -ne '200') {
       "FAILED: Gitea did not accept gitea-admin and this password at https://$GITEA_ADDRESS"
     } else {
-      body @{ name = 'deploy'; private = $true; default_branch = 'main' }
-      "repository deploy: $(hc (api -d "@$CD_DIR\body.json" "https://$GH/api/v1/user/repos"))"
+      vks_body @{ name = 'deploy'; private = $true; default_branch = 'main' }
+      "repository deploy: $(vks_hc (vks_api -d "@$CD_DIR\body.json" "https://$GH/api/v1/user/repos"))"
       foreach ($E in 'dev', 'test', 'prod') {
         foreach ($F in 'deployment', 'service') {
-          body @{ content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($YAML[$F])); message = "add envs/$E/$F.yaml"; branch = 'main' }
-          "  envs/$E/${F}.yaml: $(hc (api -d "@$CD_DIR\body.json" "https://$GH/api/v1/repos/gitea-admin/deploy/contents/envs/$E/$F.yaml"))"
+          vks_body @{ content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($YAML[$F])); message = "add envs/$E/$F.yaml"; branch = 'main' }
+          "  envs/$E/${F}.yaml: $(vks_hc (vks_api -d "@$CD_DIR\body.json" "https://$GH/api/v1/repos/gitea-admin/deploy/contents/envs/$E/$F.yaml"))"
         }
       }
       foreach ($U in 'octopus', 'argocd') {
@@ -467,14 +467,14 @@ if ($LASTEXITCODE -ne 0) {
           kubectl --kubeconfig $VKS_KUBECONFIG -n gitea exec deployment/gitea -- gitea admin user create `
             --username $U --email "$U@localhost" --random-password --must-change-password=false | Out-Null
           if ($LASTEXITCODE -eq 0) { "user ${U}: created" }
-          body @{ source_id = 0; login_name = $U; max_repo_creation = 0 }
-          "user $U may create no repositories: $(hc (api -X PATCH -d "@$CD_DIR\body.json" "https://$GH/api/v1/admin/users/$U"))"
+          vks_body @{ source_id = 0; login_name = $U; max_repo_creation = 0 }
+          "user $U may create no repositories: $(vks_hc (vks_api -X PATCH -d "@$CD_DIR\body.json" "https://$GH/api/v1/admin/users/$U"))"
         }
       }
-      body @{ permission = 'write' }
-      "octopus writes deploy: $(hc (api -X PUT -d "@$CD_DIR\body.json" "https://$GH/api/v1/repos/gitea-admin/deploy/collaborators/octopus"))"
-      body @{ permission = 'read' }
-      "argocd reads deploy: $(hc (api -X PUT -d "@$CD_DIR\body.json" "https://$GH/api/v1/repos/gitea-admin/deploy/collaborators/argocd"))"
+      vks_body @{ permission = 'write' }
+      "octopus writes deploy: $(vks_hc (vks_api -X PUT -d "@$CD_DIR\body.json" "https://$GH/api/v1/repos/gitea-admin/deploy/collaborators/octopus"))"
+      vks_body @{ permission = 'read' }
+      "argocd reads deploy: $(vks_hc (vks_api -X PUT -d "@$CD_DIR\body.json" "https://$GH/api/v1/repos/gitea-admin/deploy/collaborators/argocd"))"
       foreach ($U in 'octopus', 'argocd') {
         $TF = "$CD_DIR\gitea-$U.token"
         if ((Test-Path $TF) -and (Get-Item $TF).Length -gt 0) {
@@ -514,6 +514,15 @@ kept` (`token …: saved` on another machine, which has no token files yet; Gite
 - `deployments.apps "gitea" not found`: `VKS_CLUSTER` is not Gitea's cluster (both ways of GITEA.md
   step 4 run Gitea as the deployment `gitea` in the namespace `gitea`).
 - `FAILED: Gitea made no token for …`: the line above it says why; run the block again.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Gitea through a proxy set only in your `.curlrc`
+  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
+  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
+  host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks again, then
+  `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
+  login or its own CA: run it from a machine that reaches Gitea directly. On Windows with an IP address in
+  `GITEA_ADDRESS`, a proxy cannot carry the calls, which then use a name only this machine resolves: run it
+  from a machine that reaches Gitea directly.
 
 ## 4. Prepare the app cluster
 
@@ -1482,12 +1491,12 @@ ENVIRONMENT="test"
 if ! command -v jq >/dev/null 2>&1; then echo "MISSING: jq (PREREQS.md)"
 elif [ -z "${OCTOPUS_API_KEY:-}" ]; then echo "STOPPED: type the Octopus API key first (step 7, 2.)"
 else
-  octo() { printf 'header = "X-Octopus-ApiKey: %s"\n' "$OCTOPUS_API_KEY" | curl -sS --connect-timeout 20 --max-time 60 --cacert "$HOME/octopus-ca.pem" -K - "$@"; }
+  vks_octo() { printf 'header = "X-Octopus-ApiKey: %s"\n' "$OCTOPUS_API_KEY" | command curl -q -sS --connect-timeout 20 --max-time 60 --cacert "$HOME/octopus-ca.pem" -K - "$@"; }
   O="https://$OCTOPUS_ADDRESS/api/Spaces-1"
-  if P="$(octo -f "$O/projects/test-web-apps" | jq -er .Id)" \
-     && R="$(octo -f "$O/projects/$P/releases/$RELEASE" | jq -er .Id)" \
-     && E="$(octo -f "$O/environments?name=$ENVIRONMENT" | jq -er '.Items[0].Id')"; then
-    D="$(octo -H 'Content-Type: application/json' --data-binary "$(jq -n --arg r "$R" --arg e "$E" '{ReleaseId: $r, EnvironmentId: $e}')" "$O/deployments")"
+  if P="$(vks_octo -f "$O/projects/test-web-apps" | jq -er .Id)" \
+     && R="$(vks_octo -f "$O/projects/$P/releases/$RELEASE" | jq -er .Id)" \
+     && E="$(vks_octo -f "$O/environments?name=$ENVIRONMENT" | jq -er '.Items[0].Id')"; then
+    D="$(vks_octo -H 'Content-Type: application/json' --data-binary "$(jq -n --arg r "$R" --arg e "$E" '{ReleaseId: $r, EnvironmentId: $e}')" "$O/deployments")"
     if printf '%s\n' "$D" | jq -e '.TaskId' >/dev/null 2>&1; then
       printf '%s\n' "$D" | jq -r '"deployment \(.Id) started, task \(.TaskId)"'
     else
@@ -1496,7 +1505,7 @@ else
   else
     echo "FAILED: no project test-web-apps, release $RELEASE or environment $ENVIRONMENT"
   fi
-  unset -f octo
+  unset -f vks_octo
 fi
 ```
 
@@ -1548,6 +1557,10 @@ release's page.
 - Windows: `FAILED: The underlying connection was closed: Could not establish trust relationship for the
   SSL/TLS secure channel.`: this Windows user does not trust Octopus's CA; do [OCTOPUS.md step
   9](OCTOPUS.md#9-sign-in) on this machine (it adds `octopus-ca.pem` to your user's trusted CAs).
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Octopus through a proxy set only in your `.curlrc`:
+  this block reads neither that file nor the proxy's CA, login or noproxy list kept there. In this terminal
+  run `export HTTPS_PROXY=http://<proxy>:<port>`, run this again, then `unset HTTPS_PROXY`. A proxy that needs
+  a login or its own CA: run it from a machine that reaches Octopus directly.
 
 ## 10. Roll prod back
 
@@ -1820,8 +1833,8 @@ elif [ ! -s "$HOME/gitea-ca.pem" ]; then
   echo "MISSING: $HOME/gitea-ca.pem (GITEA.md, Over HTTPS, 4.)"
 else
   GA="$(printf '%s' "$GITEA_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
-  api() { printf 'user = "gitea-admin:%s"\n' "$GA" | curl -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" -K - -H 'Content-Type: application/json' "$@"; }
-  echo "repository app: $(api -o /dev/null -w '%{http_code}' -d '{"name":"app","private":false,"default_branch":"main"}' "https://$GITEA_ADDRESS/api/v1/user/repos")"
+  vks_api() { printf 'user = "gitea-admin:%s"\n' "$GA" | command curl -q -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" -K - -H 'Content-Type: application/json' "$@"; }
+  echo "repository app: $(vks_api -o /dev/null -w '%{http_code}' -d '{"name":"app","private":false,"default_branch":"main"}' "https://$GITEA_ADDRESS/api/v1/user/repos")"
   for F in Dockerfile index.html VERSION; do
     case "$F" in
       Dockerfile) C="$(printf 'FROM docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03\nCOPY index.html /usr/share/nginx/html/index.html\nEXPOSE 8080\n')" ;;
@@ -1831,7 +1844,7 @@ else
       VERSION) C="$FIRST_VERSION" ;;
     esac
     B="$(jq -n --arg c "$(printf '%s\n' "$C" | base64 | tr -d '\n')" --arg f "$F" '{content: $c, message: "add \($f)", branch: "main"}')"
-    api -o /dev/null -w "  $F: %{http_code}\n" --data-binary "$B" "https://$GITEA_ADDRESS/api/v1/repos/gitea-admin/app/contents/$F"
+    vks_api -o /dev/null -w "  $F: %{http_code}\n" --data-binary "$B" "https://$GITEA_ADDRESS/api/v1/repos/gitea-admin/app/contents/$F"
   done
   GA=""
 fi
@@ -1855,9 +1868,9 @@ $FILES = [ordered]@{
 }
 $GH = $GITEA_ADDRESS; $RV = @()
 if ($GITEA_ADDRESS -match '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') { $GH = 'gitea-https.gitea.svc'; $RV = '--resolve', "${GH}:443:$GITEA_ADDRESS" }
-function api { curl.exe -sS --connect-timeout 20 --max-time 30 --ssl-no-revoke --cacert "$HOME\gitea-ca.pem" -K "$CD_DIR\gitea-admin.cfg" @RV -H 'Content-Type: application/json' -o NUL -D - --suppress-connect-headers @args | Out-String }
-function hc($T) { if ($T -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' } }
-function body($O) { [IO.File]::WriteAllText("$CD_DIR\body.json", ($O | ConvertTo-Json -Compress)) }
+function vks_api { curl.exe -q -sS --connect-timeout 20 --max-time 30 --ssl-no-revoke --cacert "$HOME\gitea-ca.pem" -K "$CD_DIR\gitea-admin.cfg" @RV -H 'Content-Type: application/json' -o NUL -D - --suppress-connect-headers @args | Out-String }
+function vks_hc($T) { if ($T -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' } }
+function vks_body($O) { [IO.File]::WriteAllText("$CD_DIR\body.json", ($O | ConvertTo-Json -Compress)) }
 New-Item -ItemType Directory -Force -Path $CD_DIR | Out-Null
 $global:LASTEXITCODE = $null
 $ME = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -1873,11 +1886,11 @@ if ($LASTEXITCODE -ne 0) {
     $P = [Net.NetworkCredential]::new('', $GITEA_PASSWORD).Password.Replace('\', '\\').Replace('"', '\"')
     [IO.File]::WriteAllText("$CD_DIR\gitea-admin.cfg", "user = `"gitea-admin:$P`"`n")
     Remove-Variable P
-    body @{ name = 'app'; private = $false; default_branch = 'main' }
-    "repository app: $(hc (api -d "@$CD_DIR\body.json" "https://$GH/api/v1/user/repos"))"
+    vks_body @{ name = 'app'; private = $false; default_branch = 'main' }
+    "repository app: $(vks_hc (vks_api -d "@$CD_DIR\body.json" "https://$GH/api/v1/user/repos"))"
     foreach ($F in $FILES.Keys) {
-      body @{ content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($FILES[$F])); message = "add $F"; branch = 'main' }
-      "  ${F}: $(hc (api -d "@$CD_DIR\body.json" "https://$GH/api/v1/repos/gitea-admin/app/contents/$F"))"
+      vks_body @{ content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($FILES[$F])); message = "add $F"; branch = 'main' }
+      "  ${F}: $(vks_hc (vks_api -d "@$CD_DIR\body.json" "https://$GH/api/v1/repos/gitea-admin/app/contents/$F"))"
     }
   } finally {
     Remove-Item -Force -ErrorAction SilentlyContinue "$CD_DIR\gitea-admin.cfg", "$CD_DIR\body.json"
@@ -1890,8 +1903,16 @@ Remove-Variable -ErrorAction SilentlyContinue GITEA_PASSWORD
 
 **Expect:** `repository app: 201` and three `201` lines (`409` and three `422` lines when run again).
 
-**If not:** `FAILED: … could not be made private` (Windows): the error from icacls above it says
-why; type the password again before you run this again.
+**If not:**
+- `FAILED: … could not be made private` (Windows): the error from icacls above it says
+  why; type the password again before you run this again.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Gitea through a proxy set only in your `.curlrc`
+  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
+  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks again, then `unset HTTPS_PROXY` (Windows:
+  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
+  Gitea directly. On Windows with an IP address in `GITEA_ADDRESS`, a proxy cannot carry the calls, which then
+  use a name only this machine resolves: run it from a machine that reaches Gitea directly.
 
 Run this for each build, after you changed the app in Gitea and raised the number in `VERSION` (a
 version can be pushed to Nexus only once). It runs the Task once (a TaskRun) on the repository `app`,
@@ -2014,7 +2035,7 @@ elif vks_kc create secret generic gw-project-tokens --from-file=PROJECT_AUTH_TOK
   sleep 20; LOG="$(vks_kc logs deployment/octopus-argocd-gateway)" || LOG=FAILED
   L="$(printf '%s\n' "$LOG" | grep 'token status' | tail -1)"
   if [ -n "$L" ]; then printf '%s\n' "$L" | cut -c1-200; fi
-  vks_argocd_api() { curl -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
+  vks_argocd_api() { command curl -q -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
   if [ "$LOG" = FAILED ]; then
     echo "FAILED: cannot read the gateway's log (see the error above); the old tokens were kept"
   elif [ -z "$L" ]; then
@@ -2156,7 +2177,7 @@ if ($OK) {
         if ($LASTEXITCODE -ne 0 -or -not $PB) { throw "cannot read ArgoCD's first admin password (a kubectl error above, if any, says why); nothing deleted" }
         $P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$PB"))
         [IO.File]::WriteAllText("$CD_DIR\login.json", (@{ username = 'admin'; password = $P } | ConvertTo-Json -Compress))
-        $S = curl.exe @AC -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String
+        $S = curl.exe -q @AC -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String
         $C = vks_code
         Remove-Item -Force "$CD_DIR\login.json"
         $AT = "$((vks_json $S).token)"
@@ -2164,12 +2185,12 @@ if ($OK) {
         [IO.File]::WriteAllText("$CD_DIR\admin.cfg", "header = `"Authorization: Bearer $AT`"`n")
         foreach ($I in $T) {
           $IAT = "$($I.iat)"; $ID = "$($I.id)"
-          $D = curl.exe @AC -K "$CD_DIR\admin.cfg" -X DELETE -D "$CD_DIR\answer.h" --suppress-connect-headers "https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token/${IAT}?id=${ID}" | Out-String
+          $D = curl.exe -q @AC -K "$CD_DIR\admin.cfg" -X DELETE -D "$CD_DIR\answer.h" --suppress-connect-headers "https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token/${IAT}?id=${ID}" | Out-String
           $C = vks_code
           if ($C -like '2*') { "deleted old token $ID (issued $IAT)" } else { "FAILED: old token $ID not deleted: $(vks_why $C $D)" }
         }
         $global:LASTEXITCODE = $null
-        curl.exe @AC -f -K "$CD_DIR\admin.cfg" -X DELETE -o NUL https://argocd-server/api/v1/session
+        curl.exe -q @AC -f -K "$CD_DIR\admin.cfg" -X DELETE -o NUL https://argocd-server/api/v1/session
         if ($LASTEXITCODE -ne 0) { "NOTE: ArgoCD sign-out failed (the session ends by itself)" }
       } catch {
         "FAILED: $($_.Exception.Message)"
@@ -2206,6 +2227,9 @@ old token …` line per older token (`old tokens: none` when there was none).
   `ARGOCD_NAMESPACE` is not the right one, or the Supervisor login ended); fix it and run this again.
 - `FAILED: cannot read the id of the token in …`: the token file is not one step 6 saved; run step 6
   again, then this block.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach ArgoCD only through a proxy: this block reaches
+  ArgoCD by a name only this machine resolves, which a proxy cannot carry; run it from a machine that reaches
+  ArgoCD directly.
 
 To change the Gitea token of `octopus` (it does not end): delete
 `~/.config/vks-guides/cd-octopus/gitea-octopus.token`, run step 3 again (it makes a new one), put it into

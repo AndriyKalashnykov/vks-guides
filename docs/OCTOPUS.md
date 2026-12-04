@@ -1453,7 +1453,7 @@ elif ! B="$(vks_kc get secret octopus-adminpassword -o jsonpath='{.data.secret}'
 elif T="$(umask 077 && mktemp -d)"; then
   U="https://${IP}/api"
   C="$(printf '%s' "$B" | base64 -d | jq -Rc '{Username: "admin", Password: ., RememberMe: false}' \
-       | curl -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
+       | command curl -q -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
            -H 'Content-Type: application/json' --data-binary @- "$U/users/login" \
        | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
   case "$C" in
@@ -1463,12 +1463,12 @@ elif T="$(umask 077 && mktemp -d)"; then
   if [ -n "$X" ]; then
     B=""
     ( umask 077; printf 'header = "X-Octopus-Csrf-Token: %s"\n' "$(vks_esc "$X")" > "$T/csrf.cfg" )
-    if V="$(curl -fsS --cacert "$OCTOPUS_CA" "$U")" && V="$(printf '%s\n' "$V" | jq -r '.Version // empty')" && [ -n "$V" ]; then
+    if V="$(command curl -q -fsS --cacert "$OCTOPUS_CA" "$U")" && V="$(printf '%s\n' "$V" | jq -r '.Version // empty')" && [ -n "$V" ]; then
       echo "version: $V"
     else
       echo "FAILED: Octopus did not return its version"
     fi
-    if L="$(curl -fsS --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" "$U/licenses/licenses-current-status")" \
+    if L="$(command curl -q -fsS --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" "$U/licenses/licenses-current-status")" \
        && printf '%s\n' "$L" | jq -e 'has("IsCompliant")' >/dev/null 2>&1; then
       printf '%s\n' "$L" | jq -r '"licence compliant: \(.IsCompliant)", "limits: " + ([.Limits[] | "\(.Name) \(.EffectiveLimit)"] | join(", "))'
     else
@@ -1523,19 +1523,19 @@ if (-not (Test-Path $OCTOPUS_CA)) { "MISSING: $OCTOPUS_CA (step 8)" } elseif ($I
     $P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($B))
     [IO.File]::WriteAllText("$T\login.json", (@{ Username = 'admin'; Password = $P; RememberMe = $false } | ConvertTo-Json -Compress))
     $B = $null
-    $H = curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -c "$T\jar" -o "$T\answer" -D - --suppress-connect-headers -H 'Content-Type: application/json' --data-binary "@$T\login.json" "$U/users/login" | Out-String
+    $H = curl.exe -q -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -c "$T\jar" -o "$T\answer" -D - --suppress-connect-headers -H 'Content-Type: application/json' --data-binary "@$T\login.json" "$U/users/login" | Out-String
     $C = if ($H -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
     $X = ''; if ($C -like '2*' -and (Test-Path "$T\jar")) { $X = Select-String -Path "$T\jar" -Pattern '\tOctopus-Csrf-Token[^\t]*\t([^\t]+)$' | Select-Object -Last 1 | ForEach-Object { $_.Matches[0].Groups[1].Value } }
     $S = ''; if (Test-Path "$T\answer") { $S = [IO.File]::ReadAllText("$T\answer") }
     if ($X) { [IO.File]::WriteAllText("$T\csrf.cfg", "header = `"X-Octopus-Csrf-Token: $(vks_esc $X)`"`n") }
     if ($X) {
       $global:LASTEXITCODE = $null
-      $RAW = curl.exe -fsS --ssl-no-revoke --cacert $OCTOPUS_CA @RV $U | Out-String
+      $RAW = curl.exe -q -fsS --ssl-no-revoke --cacert $OCTOPUS_CA @RV $U | Out-String
       $V = $null
       if ($LASTEXITCODE -eq 0) { try { $V = ($RAW | ConvertFrom-Json -ErrorAction Stop).Version } catch { $V = $null } }
       if ($V) { "version: $V" } else { "FAILED: Octopus did not return its version" }
       $global:LASTEXITCODE = $null
-      $RAW = curl.exe -fsS --ssl-no-revoke --cacert $OCTOPUS_CA @RV -b "$T\jar" -K "$T\csrf.cfg" "$U/licenses/licenses-current-status" | Out-String
+      $RAW = curl.exe -q -fsS --ssl-no-revoke --cacert $OCTOPUS_CA @RV -b "$T\jar" -K "$T\csrf.cfg" "$U/licenses/licenses-current-status" | Out-String
       $L = $null
       if ($LASTEXITCODE -eq 0) { try { $L = $RAW | ConvertFrom-Json -ErrorAction Stop } catch { $L = $null } }
       if ($L -and $null -ne $L.IsCompliant) {
@@ -1574,6 +1574,13 @@ and `Users 1/10`; from the terminal, `version: 2026.3.16049`, `licence compliant
 - `FAILED: the Service octopus-web has no address yet`: run step 4.
 - `FAILED: Octopus did not return its version` or `FAILED: Octopus did not return the licence
   status`: the `curl:` line above says why; run the block again in a minute.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Octopus through a proxy set only in your `.curlrc`:
+  this block reads neither that file nor the proxy's CA, login or noproxy list kept there. In this terminal
+  run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>`, where `<vks-api-host>` is the host
+  in the `server:` line of your VKS cluster's kubeconfig file, run this again, then
+  `unset HTTPS_PROXY NO_PROXY`. A proxy that needs a login or its own CA: run it from a machine that reaches
+  Octopus directly. On Windows a proxy cannot carry this block's calls, which reach Octopus by a name only
+  this machine resolves: run it from a machine that reaches Octopus directly.
 
 ## 10. Create the environments and a lifecycle
 
@@ -1617,7 +1624,7 @@ VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 OCTOPUS_CA="$HOME/octopus-ca.pem"
 
 vks_kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n octopus "$@"; }
-vks_api() { curl -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" -H 'Content-Type: application/json' "$@"; }
+vks_api() { command curl -q -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" -H 'Content-Type: application/json' "$@"; }
 vks_has() { J="$(vks_api -f "$U/Spaces-1/$1/all")" && printf '%s\n' "$J" | jq -r --arg n "$2" 'if type == "array" then any(.[]; .Name == $n) else empty end' 2>/dev/null; }
 vks_code() { LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' "$T/h" 2>/dev/null | tail -n 1; rm -f "$T/h"; }
 vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
@@ -1640,7 +1647,7 @@ elif ! B="$(vks_kc get secret octopus-adminpassword -o jsonpath='{.data.secret}'
 elif T="$(umask 077 && mktemp -d)"; then
   U="https://${IP}/api"
   C="$(printf '%s' "$B" | base64 -d | jq -Rc '{Username: "admin", Password: .}' \
-       | curl -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
+       | command curl -q -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
            -H 'Content-Type: application/json' --data-binary @- "$U/users/login" \
        | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
   case "$C" in
@@ -1717,7 +1724,7 @@ $IP = vks_kc get service octopus-web -o 'jsonpath={.status.loadBalancer.ingress[
 $IPRC = $LASTEXITCODE
 $U = 'https://octopus-web.octopus.svc/api'; $RV = '--resolve', "octopus-web.octopus.svc:443:$IP"
 $T = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName())
-function vks_curl { curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -b "$T\jar" -K "$T\csrf.cfg" -H 'Content-Type: application/json' @args }
+function vks_curl { curl.exe -q -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -b "$T\jar" -K "$T\csrf.cfg" -H 'Content-Type: application/json' @args }
 function vks_api($path, $body) {
   [IO.File]::WriteAllText("$T\body.json", $body)
   $r = (vks_curl '-D' "$T\h" '--suppress-connect-headers' '--data-binary' "@$T\body.json" "$U/$path" | Out-String).Trim()
@@ -1757,7 +1764,7 @@ if (-not (Test-Path $OCTOPUS_CA)) { "MISSING: $OCTOPUS_CA (step 8)" } elseif ($I
     $P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($B))
     [IO.File]::WriteAllText("$T\login.json", (@{ Username = 'admin'; Password = $P } | ConvertTo-Json -Compress))
     $B = $null
-    $H = curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -c "$T\jar" -o "$T\answer" -D - --suppress-connect-headers -H 'Content-Type: application/json' --data-binary "@$T\login.json" "$U/users/login" | Out-String
+    $H = curl.exe -q -sS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA @RV -c "$T\jar" -o "$T\answer" -D - --suppress-connect-headers -H 'Content-Type: application/json' --data-binary "@$T\login.json" "$U/users/login" | Out-String
     $C = if ($H -match '(?ms).*^HTTP/\S+ (\d{3})') { $Matches[1] } else { '' }
     $X = ''; if ($C -like '2*' -and (Test-Path "$T\jar")) { $X = Select-String -Path "$T\jar" -Pattern '\tOctopus-Csrf-Token[^\t]*\t([^\t]+)$' | Select-Object -Last 1 | ForEach-Object { $_.Matches[0].Groups[1].Value } }
     $S = ''; if (Test-Path "$T\answer") { $S = [IO.File]::ReadAllText("$T\answer") }
@@ -1807,6 +1814,13 @@ dev-test-prod: created, phases dev,test,prod` (`exists` when run again).
   says why; run this again.
 - `FAILED: lifecycle dev-test-prod not created: an environment is missing`: the `FAILED:` line above it
   names the environment; fix that and run this again.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Octopus through a proxy set only in your `.curlrc`:
+  this block reads neither that file nor the proxy's CA, login or noproxy list kept there. In this terminal
+  run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>`, where `<vks-api-host>` is the host
+  in the `server:` line of your VKS cluster's kubeconfig file, run this again, then
+  `unset HTTPS_PROXY NO_PROXY`. A proxy that needs a login or its own CA: run it from a machine that reaches
+  Octopus directly. On Windows a proxy cannot carry this block's calls, which reach Octopus by a name only
+  this machine resolves: run it from a machine that reaches Octopus directly.
 
 ## 11. Trust Nexus and add it as a Docker feed (optional)
 

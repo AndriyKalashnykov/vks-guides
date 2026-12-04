@@ -157,7 +157,8 @@ blocks; there is nothing to build.
   NEXUS steps 1 and 3, OCTOPUS steps 1, 3 (its second block), 6 and 7, GITLAB step 1, CICD steps 4 and 7 (With Gitea
   and Tekton: the block that calls Gitea's API) and 6 (With GitLab), and
   the sh and PowerShell blocks of NEXUS steps 8 and 9 (the second block of each), OCTOPUS steps 9 (the terminal check)
-  and 10, CD-OCTOPUS steps 6 and 12 (the token rotation), and TEKTON step 5 (Send a request). The walkbox runner starts
+  and 10, CD-OCTOPUS steps 3 (its second pair), 6, 9 (the sh block), 11 (the pair that
+  makes the repository `app`) and 12 (the token rotation), and TEKTON step 5 (Send a request). The walkbox runner starts
   each shell with `\unalias -a`, so a walkbox run does not test this: paste the block into `bash -i` and `zsh -i` with
   `alias k=kubectl` and the `alias -g` names set, the old text first.
 - A block that makes a CA certificate a cert-manager CA Issuer signs with makes it an intermediate with: `pathlen:0`,
