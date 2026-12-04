@@ -1583,12 +1583,13 @@ and `Users 1/10`; from the terminal, `version: 2026.3.16049`, `licence compliant
   host in the `server:` line of your VKS cluster's kubeconfig file, run this block there, then close that
   terminal. A proxy set in this terminal that your `.curlrc` alone exempted Octopus from: run
   `export NO_PROXY="<octopus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<octopus-host>,${no_proxy:-$NO_PROXY}"`
-  (Windows: `$env:NO_PROXY="<octopus-host>,$env:NO_PROXY"`), where `<octopus-host>` is the address step 4
-  printed as `Octopus's web address:`, and run this block again. A proxy that needs a login or its own CA: run
-  it from a machine that reaches Octopus directly. On Windows, the block reaches Octopus as
-  `octopus-web.octopus.svc`, a name only this machine resolves: through an HTTP proxy, run it from a machine
-  that reaches Octopus directly; through a SOCKS5 proxy, use `socks5://<proxy>:<port>` (not `socks5h://`) in
-  place of `http://<proxy>:<port>`; and use `octopus-web.octopus.svc` in place of `<octopus-host>`.
+  (Windows: `$env:NO_PROXY="<octopus-host>,$env:NO_PROXY"`), where `<octopus-host>` is your `OCTOPUS_ADDRESS`
+  (the address step 4 printed as `Octopus's web address:`), and run this block again. A proxy that needs a
+  login or its own CA: run it from a machine that reaches Octopus directly. On Windows, the block reaches
+  Octopus as `octopus-web.octopus.svc`, a name only this machine resolves: through an HTTP proxy, run it from
+  a machine that reaches Octopus directly; through a SOCKS5 proxy, use `socks5://<proxy>:<port>` (not
+  `socks5h://`) in place of `http://<proxy>:<port>`; and use `octopus-web.octopus.svc` in place of
+  `<octopus-host>`.
 
 ## 10. Create the environments and a lifecycle
 
@@ -1831,12 +1832,13 @@ dev-test-prod: created, phases dev,test,prod` (`exists` when run again).
   host in the `server:` line of your VKS cluster's kubeconfig file, run this block there, then close that
   terminal. A proxy set in this terminal that your `.curlrc` alone exempted Octopus from: run
   `export NO_PROXY="<octopus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<octopus-host>,${no_proxy:-$NO_PROXY}"`
-  (Windows: `$env:NO_PROXY="<octopus-host>,$env:NO_PROXY"`), where `<octopus-host>` is the address step 4
-  printed as `Octopus's web address:`, and run this block again. A proxy that needs a login or its own CA: run
-  it from a machine that reaches Octopus directly. On Windows, the block reaches Octopus as
-  `octopus-web.octopus.svc`, a name only this machine resolves: through an HTTP proxy, run it from a machine
-  that reaches Octopus directly; through a SOCKS5 proxy, use `socks5://<proxy>:<port>` (not `socks5h://`) in
-  place of `http://<proxy>:<port>`; and use `octopus-web.octopus.svc` in place of `<octopus-host>`.
+  (Windows: `$env:NO_PROXY="<octopus-host>,$env:NO_PROXY"`), where `<octopus-host>` is your `OCTOPUS_ADDRESS`
+  (the address step 4 printed as `Octopus's web address:`), and run this block again. A proxy that needs a
+  login or its own CA: run it from a machine that reaches Octopus directly. On Windows, the block reaches
+  Octopus as `octopus-web.octopus.svc`, a name only this machine resolves: through an HTTP proxy, run it from
+  a machine that reaches Octopus directly; through a SOCKS5 proxy, use `socks5://<proxy>:<port>` (not
+  `socks5h://`) in place of `http://<proxy>:<port>`; and use `octopus-web.octopus.svc` in place of
+  `<octopus-host>`.
 
 ## 11. Trust Nexus and add it as a Docker feed (optional)
 

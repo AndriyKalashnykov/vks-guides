@@ -1085,7 +1085,7 @@ prints the same; the earlier token keeps working until it ends (step 12 removes 
   that terminal; `socks5h://` does not work. With a proxy set in this terminal while this machine reaches
   ArgoCD directly: run
   `export NO_PROXY="argocd-server,${NO_PROXY:-$no_proxy}" no_proxy="argocd-server,${no_proxy:-$NO_PROXY}"`
-  (Windows: `$env:NO_PROXY="argocd-server,$env:NO_PROXY"`) (use the name, not ArgoCD's address) and run this
+  (Windows: `$env:NO_PROXY="argocd-server,$env:NO_PROXY"`), with the name, not ArgoCD's address, and run this
   block again.
 
 ## 7. Connect Octopus to ArgoCD (the gateway)
@@ -1354,7 +1354,8 @@ lines and the same log lines.
   field value for "Authorization"`: the API key was typed with a space or a line break; type it again.
   `unauthorized`: the API key is wrong or was deleted; make a new one (1.) and type it again.
   `An ArgoCDGateway with this name already exists`: an earlier install registered it; delete the
-  instance in Octopus (**Infrastructure** → **Argo CD Instances**), then run the block again.
+  instance in Octopus (**Infrastructure** → **Argo CD Instances**), then type the API key (2.) and run
+  the block again.
 - `FAILED: no ca.crt in the Secret octopus-ca`: an error from kubectl above says why (often the cluster's
   kubeconfig ended, or OCTOPUS.md step 5 was not done); run the block again after that, and type the
   API key (2.) first.
@@ -1580,9 +1581,10 @@ release's page.
   9](OCTOPUS.md#9-sign-in) on this machine (it adds `octopus-ca.pem` to your user's trusted CAs).
 - a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
   proxy is in the way: this block reads no `.curlrc`, so its `proxy` and `noproxy` lines are ignored. A proxy
-  set only there: in a new terminal, type the Octopus API key (step 7, 2.), run
-  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>`, run this block there, then
-  close that terminal. A proxy set in this terminal that your `.curlrc` alone exempted Octopus from: run
+  set only there: in a new terminal, type the Octopus API key (step 7, 2.; a new one from 1. if you no longer
+  have it), run `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>`, run this block
+  there, then close that terminal. A proxy set in this terminal that your `.curlrc` alone exempted Octopus
+  from: run
   `export NO_PROXY="<octopus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<octopus-host>,${no_proxy:-$NO_PROXY}"`,
   where `<octopus-host>` is the address you set in `OCTOPUS_ADDRESS` at the top of this block, and run this
   block again. A proxy that needs a login or its own CA: run it from a machine that reaches Octopus directly.
@@ -2270,7 +2272,7 @@ old token …` line per older token (`old tokens: none` when there was none).
   Supervisor's kubeconfig files, run this block there, then close that terminal; `socks5h://` does not work.
   With a proxy set in this terminal while this machine reaches ArgoCD directly: run
   `export NO_PROXY="argocd-server,${NO_PROXY:-$no_proxy}" no_proxy="argocd-server,${no_proxy:-$NO_PROXY}"`
-  (Windows: `$env:NO_PROXY="argocd-server,$env:NO_PROXY"`) (use the name, not ArgoCD's address) and run this
+  (Windows: `$env:NO_PROXY="argocd-server,$env:NO_PROXY"`), with the name, not ArgoCD's address, and run this
   block again.
 
 To change the Gitea token of `octopus` (it does not end): delete
