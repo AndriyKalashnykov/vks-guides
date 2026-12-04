@@ -1574,16 +1574,21 @@ and `Users 1/10`; from the terminal, `version: 2026.3.16049`, `licence compliant
 - `FAILED: the Service octopus-web has no address yet`: run step 4.
 - `FAILED: Octopus did not return its version` or `FAILED: Octopus did not return the licence
   status`: the `curl:` line above says why; run the block again in a minute.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Octopus through a proxy set only in your `.curlrc`:
-  this block reads neither that file nor the proxy's CA, login or noproxy list kept there. In this terminal
-  run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>`, where `<vks-api-host>` is the host
-  in the `server:` line of your VKS cluster's kubeconfig file, run this again, then
-  `unset HTTPS_PROXY NO_PROXY`. A proxy that needs a login or its own CA: run it from a machine that reaches
-  Octopus directly. On Windows this block reaches Octopus as `octopus-web.octopus.svc`, a name only this
-  machine resolves: through an HTTP proxy, run it from a machine that reaches Octopus directly; through a
-  SOCKS5 proxy, run `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'` instead,
-  and `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY` after; with `HTTPS_PROXY` already set while this machine
-  reaches Octopus directly, run `$env:NO_PROXY="octopus-web.octopus.svc,$env:NO_PROXY"`.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` and
+  `export NO_PROXY=<vks-api-host> no_proxy=<vks-api-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'; $env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
+  host in the `server:` line of your VKS cluster's kubeconfig file, run this block there, then close that
+  terminal. A proxy set in this terminal that your `.curlrc` alone exempted Octopus from: run
+  `export NO_PROXY="<octopus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<octopus-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<octopus-host>,$env:NO_PROXY"`), where `<octopus-host>` is the address step 4
+  printed as `Octopus's web address:`, and run this block again. A proxy that needs a login or its own CA: run
+  it from a machine that reaches Octopus directly. On Windows, the block reaches Octopus as
+  `octopus-web.octopus.svc`, a name only this machine resolves: through an HTTP proxy, run it from a machine
+  that reaches Octopus directly; through a SOCKS5 proxy, use `socks5://<proxy>:<port>` (not `socks5h://`) in
+  place of `http://<proxy>:<port>`; and use `octopus-web.octopus.svc` in place of `<octopus-host>`.
 
 ## 10. Create the environments and a lifecycle
 
@@ -1817,16 +1822,21 @@ dev-test-prod: created, phases dev,test,prod` (`exists` when run again).
   says why; run this again.
 - `FAILED: lifecycle dev-test-prod not created: an environment is missing`: the `FAILED:` line above it
   names the environment; fix that and run this again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Octopus through a proxy set only in your `.curlrc`:
-  this block reads neither that file nor the proxy's CA, login or noproxy list kept there. In this terminal
-  run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>`, where `<vks-api-host>` is the host
-  in the `server:` line of your VKS cluster's kubeconfig file, run this again, then
-  `unset HTTPS_PROXY NO_PROXY`. A proxy that needs a login or its own CA: run it from a machine that reaches
-  Octopus directly. On Windows this block reaches Octopus as `octopus-web.octopus.svc`, a name only this
-  machine resolves: through an HTTP proxy, run it from a machine that reaches Octopus directly; through a
-  SOCKS5 proxy, run `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'` instead,
-  and `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY` after; with `HTTPS_PROXY` already set while this machine
-  reaches Octopus directly, run `$env:NO_PROXY="octopus-web.octopus.svc,$env:NO_PROXY"`.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` and
+  `export NO_PROXY=<vks-api-host> no_proxy=<vks-api-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'; $env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
+  host in the `server:` line of your VKS cluster's kubeconfig file, run this block there, then close that
+  terminal. A proxy set in this terminal that your `.curlrc` alone exempted Octopus from: run
+  `export NO_PROXY="<octopus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<octopus-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<octopus-host>,$env:NO_PROXY"`), where `<octopus-host>` is the address step 4
+  printed as `Octopus's web address:`, and run this block again. A proxy that needs a login or its own CA: run
+  it from a machine that reaches Octopus directly. On Windows, the block reaches Octopus as
+  `octopus-web.octopus.svc`, a name only this machine resolves: through an HTTP proxy, run it from a machine
+  that reaches Octopus directly; through a SOCKS5 proxy, use `socks5://<proxy>:<port>` (not `socks5h://`) in
+  place of `http://<proxy>:<port>`; and use `octopus-web.octopus.svc` in place of `<octopus-host>`.
 
 ## 11. Trust Nexus and add it as a Docker feed (optional)
 

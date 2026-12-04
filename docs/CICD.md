@@ -417,13 +417,18 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
 - In 90 days the robots expire and builds or pulls fail with `unauthorized`: delete both robots in
   Harbor and both Secrets (`kubectl --kubeconfig <the VKS kubeconfig> -n <cicd-ci or gitlab-runner>
   delete secret harbor-push` and `… -n cicd-demo delete secret harbor-pull`), then run this again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
-  host in the `server:` line of your VKS cluster's kubeconfig file, run this again, then
-  `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
-  login or its own CA: run it from a machine that reaches Harbor directly.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` and
+  `export NO_PROXY=<vks-api-host> no_proxy=<vks-api-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'; $env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
+  host in the `server:` line of your VKS cluster's kubeconfig file, run this block there, then close that
+  terminal. A proxy set in this terminal that your `.curlrc` alone exempted Harbor from: run
+  `export NO_PROXY="<harbor-host>,${NO_PROXY:-$no_proxy}" no_proxy="<harbor-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<harbor-host>,$env:NO_PROXY"`), where `<harbor-host>` is Harbor's DNS name (the
+  `hostname:` line in `harbor-data-values.yml`), and run this block again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches Harbor directly.
 
 ## 4. Create the repositories
 
@@ -2731,15 +2736,19 @@ back to …` and `group cicd: none`; Harbor `404`.
   then run this again.
 - `Harbor cicd-demo: 412`: the project still holds something; delete it in Harbor's web page
   (**Projects** → `cicd-demo`), then run this again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run
-  `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>,<supervisor-host>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>,<supervisor-host>'`), where
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, type Gitea's password with step 4's first block
+  (Gitea only), run `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` and
+  `export NO_PROXY=<vks-api-host>,<supervisor-host> no_proxy=<vks-api-host>,<supervisor-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'; $env:NO_PROXY='<vks-api-host>,<supervisor-host>'`), where
   `<vks-api-host>` and `<supervisor-host>` are the hosts in the `server:` lines of your VKS cluster's and your
-  Supervisor's kubeconfig files, run this again, then `unset HTTPS_PROXY NO_PROXY` (Windows:
-  `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a login or its own CA: run it from a
-  machine that reaches Harbor directly.
+  Supervisor's kubeconfig files, run this block there, then close that terminal. A proxy set in this terminal
+  that your `.curlrc` alone exempted Harbor from: run
+  `export NO_PROXY="<harbor-host>,${NO_PROXY:-$no_proxy}" no_proxy="<harbor-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<harbor-host>,$env:NO_PROXY"`), where `<harbor-host>` is Harbor's DNS name (the
+  `hostname:` line in `harbor-data-values.yml`), and run this block again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches Harbor directly.
 
 The local folders stay in `~/.config/vks-guides/cicd`; delete it if you do not need it.
 

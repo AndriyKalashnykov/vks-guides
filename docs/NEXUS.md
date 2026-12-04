@@ -1270,18 +1270,23 @@ Remove-Variable -ErrorAction SilentlyContinue NEXUS_ADMIN_PASSWORD
   Nexus answers (step 6).
 - `MISSING: …nexus-ca.pem`, `SSL certificate problem` or `curl: (60)`: run step 7, then both blocks
   again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Nexus through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
-  host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks again, then
-  `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
-  login or its own CA: run it from a machine that reaches Nexus directly. On Windows with an IP address in
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` and
+  `export NO_PROXY=<vks-api-host> no_proxy=<vks-api-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'; $env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
+  host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks there (the password line
+  first), then close that terminal. A proxy set in this terminal that your `.curlrc` alone exempted Nexus
+  from: run
+  `export NO_PROXY="<nexus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<nexus-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<nexus-host>,$env:NO_PROXY"`), where `<nexus-host>` is the address you set in
+  `NEXUS_REGISTRY` at the top of the second block, and run both blocks again. A proxy that needs a login or
+  its own CA: run it from a machine that reaches Nexus directly. On Windows with an IP address in
   `NEXUS_REGISTRY`, the block reaches Nexus as `nexus.nexus.svc`, a name only this machine resolves: through
-  an HTTP proxy, run it from a machine that reaches Nexus directly; through a SOCKS5 proxy, run
-  `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'` instead, and
-  `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY` after; with `HTTPS_PROXY` already set while this machine reaches
-  Nexus directly, run `$env:NO_PROXY="nexus.nexus.svc,$env:NO_PROXY"`.
+  an HTTP proxy, run it from a machine that reaches Nexus directly; through a SOCKS5 proxy, use
+  `socks5://<proxy>:<port>` (not `socks5h://`) in place of `http://<proxy>:<port>`; and use `nexus.nexus.svc`
+  in place of `<nexus-host>`.
 
 ## 9. Create the Docker repository, a push user and a pull user
 
@@ -1486,16 +1491,20 @@ with `read` and `browse`.
   again.
 - `repository:` with `pathEnabled` `null`: the repository was made without path-based routing (for
   example in the web page). Delete it in **Settings** → **Repositories** and run this block again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Nexus through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks again, then `unset HTTPS_PROXY` (Windows:
-  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
-  Nexus directly. On Windows with an IP address in `NEXUS_REGISTRY`, the block reaches Nexus as
-  `nexus.nexus.svc`, a name only this machine resolves: through an HTTP proxy, run it from a machine that
-  reaches Nexus directly; through a SOCKS5 proxy, run `$env:HTTPS_PROXY='socks5://<proxy>:<port>'` instead,
-  and `Remove-Item Env:HTTPS_PROXY` after; with `HTTPS_PROXY` already set while this machine reaches Nexus
-  directly, run `$env:NO_PROXY="nexus.nexus.svc,$env:NO_PROXY"`.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks there (the password line first), then close
+  that terminal. A proxy set in this terminal that your `.curlrc` alone exempted Nexus from: run
+  `export NO_PROXY="<nexus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<nexus-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<nexus-host>,$env:NO_PROXY"`), where `<nexus-host>` is the address you set in
+  `NEXUS_REGISTRY` at the top of the second block, and run both blocks again. A proxy that needs a login or
+  its own CA: run it from a machine that reaches Nexus directly. On Windows with an IP address in
+  `NEXUS_REGISTRY`, the block reaches Nexus as `nexus.nexus.svc`, a name only this machine resolves: through
+  an HTTP proxy, run it from a machine that reaches Nexus directly; through a SOCKS5 proxy, use
+  `socks5://<proxy>:<port>` (not `socks5h://`) in place of `http://<proxy>:<port>`; and use `nexus.nexus.svc`
+  in place of `<nexus-host>`.
 
 ## 10. Trust Nexus and push an image
 
