@@ -1277,8 +1277,11 @@ Remove-Variable -ErrorAction SilentlyContinue NEXUS_ADMIN_PASSWORD
   host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks again, then
   `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
   login or its own CA: run it from a machine that reaches Nexus directly. On Windows with an IP address in
-  `NEXUS_REGISTRY`, a proxy cannot carry the calls, which then use a name only this machine resolves: run it
-  from a machine that reaches Nexus directly.
+  `NEXUS_REGISTRY`, the block reaches Nexus as `nexus.nexus.svc`, a name only this machine resolves: through
+  an HTTP proxy, run it from a machine that reaches Nexus directly; through a SOCKS5 proxy, run
+  `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'` instead, and
+  `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY` after; with `HTTPS_PROXY` already set while this machine reaches
+  Nexus directly, run `$env:NO_PROXY="nexus.nexus.svc,$env:NO_PROXY"`.
 
 ## 9. Create the Docker repository, a push user and a pull user
 
@@ -1488,8 +1491,11 @@ with `read` and `browse`.
   there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
   `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks again, then `unset HTTPS_PROXY` (Windows:
   `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
-  Nexus directly. On Windows with an IP address in `NEXUS_REGISTRY`, a proxy cannot carry the calls, which
-  then use a name only this machine resolves: run it from a machine that reaches Nexus directly.
+  Nexus directly. On Windows with an IP address in `NEXUS_REGISTRY`, the block reaches Nexus as
+  `nexus.nexus.svc`, a name only this machine resolves: through an HTTP proxy, run it from a machine that
+  reaches Nexus directly; through a SOCKS5 proxy, run `$env:HTTPS_PROXY='socks5://<proxy>:<port>'` instead,
+  and `Remove-Item Env:HTTPS_PROXY` after; with `HTTPS_PROXY` already set while this machine reaches Nexus
+  directly, run `$env:NO_PROXY="nexus.nexus.svc,$env:NO_PROXY"`.
 
 ## 10. Trust Nexus and push an image
 

@@ -521,8 +521,11 @@ kept` (`token …: saved` on another machine, which has no token files yet; Gite
   host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks again, then
   `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
   login or its own CA: run it from a machine that reaches Gitea directly. On Windows with an IP address in
-  `GITEA_ADDRESS`, a proxy cannot carry the calls, which then use a name only this machine resolves: run it
-  from a machine that reaches Gitea directly.
+  `GITEA_ADDRESS`, the block reaches Gitea as `gitea-https.gitea.svc`, a name only this machine resolves:
+  through an HTTP proxy, run it from a machine that reaches Gitea directly; through a SOCKS5 proxy, run
+  `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'` instead, and
+  `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY` after; with `HTTPS_PROXY` already set while this machine reaches
+  Gitea directly, run `$env:NO_PROXY="gitea-https.gitea.svc,$env:NO_PROXY"`.
 
 ## 4. Prepare the app cluster
 
@@ -1066,9 +1069,16 @@ prints the same; the earlier token keeps working until it ends (step 12 removes 
      password in the Secret `argocd-initial-admin-secret`, which still holds the old one, and stop with
      `FAILED: ArgoCD did not sign admin in`. The next rotation (step 12) needs the current password
      there.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach ArgoCD only through a proxy: this block reaches
-  ArgoCD by a name only this machine resolves, which a proxy cannot carry; run it from a machine that reaches
-  ArgoCD directly.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and a proxy is in the way: this block reaches ArgoCD as
+  `argocd-server`, a name only this machine resolves, and reads no `.curlrc` (its `proxy`, `socks5` or
+  `noproxy` lines are ignored). Through an HTTP proxy: run it from a machine that reaches ArgoCD directly.
+  Through a SOCKS5 proxy: run `export HTTPS_PROXY=socks5://<proxy>:<port> NO_PROXY=<supervisor-host>`
+  (Windows: `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`; `$env:NO_PROXY='<supervisor-host>'`), where
+  `<supervisor-host>` is the host in the `server:` line of your Supervisor's kubeconfig file, run this again,
+  then `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`); `socks5h://` does
+  not work. With `HTTPS_PROXY` set in this terminal while this machine reaches ArgoCD directly: run
+  `export NO_PROXY="argocd-server,$NO_PROXY"` (Windows: `$env:NO_PROXY="argocd-server,$env:NO_PROXY"`) and run
+  this again; the name, not ArgoCD's address.
 
 ## 7. Connect Octopus to ArgoCD (the gateway)
 
@@ -1914,8 +1924,11 @@ Remove-Variable -ErrorAction SilentlyContinue GITEA_PASSWORD
   there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
   `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks again, then `unset HTTPS_PROXY` (Windows:
   `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
-  Gitea directly. On Windows with an IP address in `GITEA_ADDRESS`, a proxy cannot carry the calls, which then
-  use a name only this machine resolves: run it from a machine that reaches Gitea directly.
+  Gitea directly. On Windows with an IP address in `GITEA_ADDRESS`, the block reaches Gitea as
+  `gitea-https.gitea.svc`, a name only this machine resolves: through an HTTP proxy, run it from a machine
+  that reaches Gitea directly; through a SOCKS5 proxy, run `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`
+  instead, and `Remove-Item Env:HTTPS_PROXY` after; with `HTTPS_PROXY` already set while this machine reaches
+  Gitea directly, run `$env:NO_PROXY="gitea-https.gitea.svc,$env:NO_PROXY"`.
 
 Run this for each build, after you changed the app in Gitea and raised the number in `VERSION` (a
 version can be pushed to Nexus only once). It runs the Task once (a TaskRun) on the repository `app`,
@@ -2230,9 +2243,17 @@ old token …` line per older token (`old tokens: none` when there was none).
   `ARGOCD_NAMESPACE` is not the right one, or the Supervisor login ended); fix it and run this again.
 - `FAILED: cannot read the id of the token in …`: the token file is not one step 6 saved; run step 6
   again, then this block.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach ArgoCD only through a proxy: this block reaches
-  ArgoCD by a name only this machine resolves, which a proxy cannot carry; run it from a machine that reaches
-  ArgoCD directly.
+- `curl: (6)`, `curl: (7)` or `curl: (28)`, and a proxy is in the way: this block reaches ArgoCD as
+  `argocd-server`, a name only this machine resolves, and reads no `.curlrc` (its `proxy`, `socks5` or
+  `noproxy` lines are ignored). Through an HTTP proxy: run it from a machine that reaches ArgoCD directly.
+  Through a SOCKS5 proxy: run
+  `export HTTPS_PROXY=socks5://<proxy>:<port> NO_PROXY=<vks-api-host>,<supervisor-host>` (Windows:
+  `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>,<supervisor-host>'`), where
+  `<vks-api-host>` and `<supervisor-host>` are the hosts in the `server:` lines of your VKS cluster's and your
+  Supervisor's kubeconfig files, run this again, then `unset HTTPS_PROXY NO_PROXY` (Windows:
+  `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`); `socks5h://` does not work. With `HTTPS_PROXY` set in this
+  terminal while this machine reaches ArgoCD directly: run `export NO_PROXY="argocd-server,$NO_PROXY"`
+  (Windows: `$env:NO_PROXY="argocd-server,$env:NO_PROXY"`) and run this again; the name, not ArgoCD's address.
 
 To change the Gitea token of `octopus` (it does not end): delete
 `~/.config/vks-guides/cd-octopus/gitea-octopus.token`, run step 3 again (it makes a new one), put it into

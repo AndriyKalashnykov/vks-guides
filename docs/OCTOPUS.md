@@ -1579,8 +1579,11 @@ and `Users 1/10`; from the terminal, `version: 2026.3.16049`, `licence compliant
   run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>`, where `<vks-api-host>` is the host
   in the `server:` line of your VKS cluster's kubeconfig file, run this again, then
   `unset HTTPS_PROXY NO_PROXY`. A proxy that needs a login or its own CA: run it from a machine that reaches
-  Octopus directly. On Windows a proxy cannot carry this block's calls, which reach Octopus by a name only
-  this machine resolves: run it from a machine that reaches Octopus directly.
+  Octopus directly. On Windows this block reaches Octopus as `octopus-web.octopus.svc`, a name only this
+  machine resolves: through an HTTP proxy, run it from a machine that reaches Octopus directly; through a
+  SOCKS5 proxy, run `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'` instead,
+  and `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY` after; with `HTTPS_PROXY` already set while this machine
+  reaches Octopus directly, run `$env:NO_PROXY="octopus-web.octopus.svc,$env:NO_PROXY"`.
 
 ## 10. Create the environments and a lifecycle
 
@@ -1819,8 +1822,11 @@ dev-test-prod: created, phases dev,test,prod` (`exists` when run again).
   run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>`, where `<vks-api-host>` is the host
   in the `server:` line of your VKS cluster's kubeconfig file, run this again, then
   `unset HTTPS_PROXY NO_PROXY`. A proxy that needs a login or its own CA: run it from a machine that reaches
-  Octopus directly. On Windows a proxy cannot carry this block's calls, which reach Octopus by a name only
-  this machine resolves: run it from a machine that reaches Octopus directly.
+  Octopus directly. On Windows this block reaches Octopus as `octopus-web.octopus.svc`, a name only this
+  machine resolves: through an HTTP proxy, run it from a machine that reaches Octopus directly; through a
+  SOCKS5 proxy, run `$env:HTTPS_PROXY='socks5://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'` instead,
+  and `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY` after; with `HTTPS_PROXY` already set while this machine
+  reaches Octopus directly, run `$env:NO_PROXY="octopus-web.octopus.svc,$env:NO_PROXY"`.
 
 ## 11. Trust Nexus and add it as a Docker feed (optional)
 
