@@ -1657,7 +1657,7 @@ KEYCLOAK_DIR="$HOME/.config/vks-guides/keycloak-${VKS_CLUSTER}"
 F="$KEYCLOAK_DIR/admin-password"
 rm -f "$F.new"
 if ( umask 077; mkdir -p "$KEYCLOAK_DIR" && chmod 700 "$KEYCLOAK_DIR" \
-       && kubectl --kubeconfig "$VKS_KUBECONFIG" -n keycloak get secret keycloak-admin -o go-template='{{.data.password | base64decode}}' > "$F.new" ) \
+       && kubectl --kubeconfig "$VKS_KUBECONFIG" -n keycloak get secret keycloak-admin -o go-template='{{with index .data "password"}}{{base64decode .}}{{end}}' > "$F.new" ) \
    && [ -s "$F.new" ]; then
   if mv -f "$F.new" "$F"; then
     echo "saved: $F, $(wc -c < "$F" | tr -d ' ') characters"
