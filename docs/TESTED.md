@@ -89,7 +89,7 @@ Group page: [Operations and observability](OPERATE.md).
 |---|---|---|---|---|---|---|
 | [Sign certificates with the CA Cluster Issuer service](CA-CLUSTERISSUER.md) | part | part | part | — | n/a | part |
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | part | — | part | — | n/a | part |
-| [Headlamp](HEADLAMP.md) | ✅ | ✅ | ✅ | ✅ | part | — |
+| [Headlamp](HEADLAMP.md) | part | part | part | part | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
 | [Logs and traces in Grafana](OBSERVABILITY.md) | part | part | part | part | — | — |

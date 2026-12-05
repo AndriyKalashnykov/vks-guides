@@ -295,10 +295,13 @@ elif ! IP="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get service head
   echo "FAILED: cannot read Headlamp's service (see the error above)"
 elif ! NAME="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get secret headlamp-tls-cert -o jsonpath='{.metadata.annotations.cert-manager\.io/alt-names}')" || [ -z "$NAME" ]; then
   echo "FAILED: cannot read Headlamp's certificate headlamp-tls-cert (see the error above)"
+elif ! B="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.ca\.crt}')" || [ -z "$B" ] \
+     || ! PEM="$(printf '%s' "$B" | base64 -d)" || [ -z "$PEM" ]; then
+  echo "FAILED: no ca.crt read from Headlamp's certificate headlamp-tls-cert (see the error above, if any)"
 else
   NAME="${NAME%%,*}"
   CA="$(mktemp)"
-  kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.ca\.crt}' | base64 -d > "$CA"
+  printf '%s\n' "$PEM" > "$CA"
   echo "address: https://${IP:-none}/"
   echo "pod security of namespace headlamp: $(kubectl --kubeconfig "$VKS_KUBECONFIG" get namespace headlamp -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')"
   if ! CRB="$(kubectl --kubeconfig "$VKS_KUBECONFIG" get clusterrolebindings -o json)" || ! HAS="$(printf '%s\n' "$CRB" | jq -er '[.items[] | select(any(.subjects[]?; .kind == "ServiceAccount" and .namespace == "headlamp" and .name == "headlamp")) | .roleRef.name] | join(", ")')"; then
@@ -329,11 +332,15 @@ if ($LASTEXITCODE -ne 0) {
   $RAWS = kubectl --kubeconfig $VKS_KUBECONFIG -n headlamp get secret headlamp-tls-cert -o json
   $S = $null
   if ($LASTEXITCODE -eq 0) { try { $S = ($RAWS -join "`n") | ConvertFrom-Json -ErrorAction Stop } catch { "$_" } }
+  $CAB = $null
+  if ($S.data.'ca.crt') { try { $CAB = [Convert]::FromBase64String($S.data.'ca.crt') } catch { "$_" } }
   if (-not $S.metadata.annotations.'cert-manager.io/alt-names') {
     "FAILED: cannot read Headlamp's certificate headlamp-tls-cert (see the error above)"
+  } elseif (-not $CAB) {
+    "FAILED: no ca.crt read from Headlamp's certificate headlamp-tls-cert (see the error above, if any)"
   } else {
     $CA = [IO.Path]::GetTempFileName()
-    [IO.File]::WriteAllBytes($CA, [Convert]::FromBase64String($S.data.'ca.crt'))
+    [IO.File]::WriteAllBytes($CA, $CAB)
     $NAME = $S.metadata.annotations.'cert-manager.io/alt-names'.Split(',')[0]
     "address: https://$IP/"
     "pod security of namespace headlamp: $(kubectl --kubeconfig $VKS_KUBECONFIG get namespace headlamp -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')"
@@ -364,7 +371,9 @@ tell Broadcom support. `HTTP 000`: this machine does not reach the address; the 
 use Headlamp need that address too. `FAILED: cannot read the cluster role bindings`: the error above
 says why (`Unauthorized`: [get its kubeconfig again](SUPERVISOR-LOGIN.md#get-the-vks-clusters-kubeconfig)).
 `FAILED: cannot read Headlamp's certificate`: cert-manager has not issued it yet; run this again in a
-minute.
+minute. `FAILED: no ca.crt read`: the error above says why; with no error above, the certificate's
+issuer wrote no `ca.crt` (the add-on's own issuer does); its `issuerRef` shows in
+`kubectl --kubeconfig <the VKS kubeconfig> -n headlamp get certificates -o yaml`.
 
 **The two settings:**
 
@@ -1077,9 +1086,14 @@ else
       if [ "$SAN" = "$WANT" ]; then break; fi
       sleep 5
     done
-    F="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)"
+    F=""
+    if B="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.tls\.crt}')" && [ -n "$B" ]; then
+      F="$(printf '%s' "$B" | base64 -d | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)"
+    fi
     if [ "$SAN" != "$WANT" ]; then
       echo "NOT YET: the certificate is for '${SAN}', not '${WANT}'; run this block again in a minute"
+    elif [ -z "$F" ]; then
+      echo "FAILED: no tls.crt read from Headlamp's certificate headlamp-tls-cert (see the error above, if any); Headlamp was not restarted"
     elif [ "$(openssl s_client -connect "${IP}:443" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)" != "$F" ]; then
       kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp rollout restart deployment headlamp \
         && kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp rollout status deployment headlamp --timeout=5m \
@@ -1106,12 +1120,11 @@ $KUBESCAPE_PLUGIN = "no"                             # yes or no
 $DIR = "$HOME\.config\vks-guides\headlamp"
 $SUPERVISOR_CONTEXT = "supervisor"
 
-function Fingerprint([byte[]]$Der) { (([Security.Cryptography.SHA256]::Create().ComputeHash($Der) | ForEach-Object { $_.ToString('X2') }) -join ':') }
-function Read-Cert { [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String((kubectl --kubeconfig $VKS_KUBECONFIG -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.tls\.crt}'))) }
-function Served($Ip) {
+function vks_fingerprint([byte[]]$Der) { (([Security.Cryptography.SHA256]::Create().ComputeHash($Der) | ForEach-Object { $_.ToString('X2') }) -join ':') }
+function vks_served($Ip) {
   try {
     $TCP = [Net.Sockets.TcpClient]::new($Ip, 443); $SSL = [Net.Security.SslStream]::new($TCP.GetStream(), $false, { $true })
-    $SSL.AuthenticateAsClient($Ip); $R = Fingerprint $SSL.RemoteCertificate.GetRawCertData(); $SSL.Dispose(); $TCP.Dispose(); $R
+    $SSL.AuthenticateAsClient($Ip); $R = vks_fingerprint $SSL.RemoteCertificate.GetRawCertData(); $SSL.Dispose(); $TCP.Dispose(); $R
   } catch { $null }
 }
 $VCF_USE = ($null | vcf context use $SUPERVISOR_CONTEXT 2>&1 | ForEach-Object { "$_" }) -join "`n"
@@ -1142,10 +1155,15 @@ if (-not $VCF_USE.Contains("Successfully activated context '${SUPERVISOR_CONTEXT
         if ($OK) { break }
         Start-Sleep -Seconds 5
       }
-      $F = Fingerprint (Read-Cert).RawData
+      $F = $null
+      $global:LASTEXITCODE = $null
+      $B = kubectl --kubeconfig $VKS_KUBECONFIG -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.tls\.crt}'
+      if ($LASTEXITCODE -eq 0 -and $B) { try { $F = vks_fingerprint ([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String("$B"))).RawData } catch { "$_" } }
       if (-not $OK) {
         "NOT YET: the certificate is for '$SAN'; run this block again in a minute"
-      } elseif ((Served $IP) -ne $F) {
+      } elseif (-not $F) {
+        "FAILED: no tls.crt read from Headlamp's certificate headlamp-tls-cert (see the error above, if any); Headlamp was not restarted"
+      } elseif ((vks_served $IP) -ne $F) {
         kubectl --kubeconfig $VKS_KUBECONFIG -n headlamp rollout restart deployment headlamp
         if ($LASTEXITCODE -eq 0) { kubectl --kubeconfig $VKS_KUBECONFIG -n headlamp rollout status deployment headlamp --timeout=5m }
         if ($LASTEXITCODE -eq 0) { "certificate for $SAN, SHA-256 fingerprint $F" }
@@ -1166,6 +1184,8 @@ fingerprint …` (no address with `CERT_WITH_IP="no"`). With `KUBESCAPE_PLUGIN="
 restarts Headlamp by itself, with a second container that installs the plugin.
 
 **If not:** `NOT YET: …`: cert-manager has not made the new certificate yet; run the block again.
+`FAILED: no tls.crt read …`: the error above says why; with no error above, the Secret
+`headlamp-tls-cert` holds no certificate yet: run the block again in a minute.
 `FAILED: the add-on`: [renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login). The
 rollout does not finish, a pod stays `Pending`: the workers lack free CPU (each restart briefly
 runs two Headlamp pods).
@@ -1319,13 +1339,17 @@ for i in $(seq 24); do
   sleep 5
 done
 CA="$(mktemp)"
-kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.tls\.crt}' | base64 -d > "$CA"
-for i in $(seq 12); do
-  H="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 --cacert "$CA" "https://${HEADLAMP_HOSTNAME}/")"
-  if [ "$H" = 200 ]; then break; fi
-  sleep 10
-done
-echo "Contour: ${S:-no status}; https://${HEADLAMP_HOSTNAME}/ with only Headlamp's certificate trusted: HTTP ${H}"
+if ! B="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.tls\.crt}')" || [ -z "$B" ] \
+   || ! printf '%s' "$B" | base64 -d > "$CA" || [ ! -s "$CA" ]; then
+  echo "FAILED: no tls.crt read from Headlamp's certificate headlamp-tls-cert (see the error above, if any)"
+else
+  for i in $(seq 12); do
+    H="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 --cacert "$CA" "https://${HEADLAMP_HOSTNAME}/")"
+    if [ "$H" = 200 ]; then break; fi
+    sleep 10
+  done
+  echo "Contour: ${S:-no status}; https://${HEADLAMP_HOSTNAME}/ with only Headlamp's certificate trusted: HTTP ${H}"
+fi
 rm -f "$CA"
 ```
 
@@ -1350,13 +1374,21 @@ foreach ($i in 1..24) {
   Start-Sleep -Seconds 5
 }
 $CA = [IO.Path]::GetTempFileName()
-[IO.File]::WriteAllBytes($CA, [Convert]::FromBase64String((kubectl --kubeconfig $VKS_KUBECONFIG -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.tls\.crt}')))
-foreach ($i in 1..12) {
-  $H = if ((curl.exe -s -o NUL -D - --suppress-connect-headers --connect-timeout 5 --max-time 10 --ssl-no-revoke --cacert $CA "https://$HEADLAMP_HOSTNAME/" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
-  if ($H -eq '200') { break }
-  Start-Sleep -Seconds 10
+$global:LASTEXITCODE = $null
+$B = kubectl --kubeconfig $VKS_KUBECONFIG -n headlamp get secret headlamp-tls-cert -o jsonpath='{.data.tls\.crt}'
+$CAB = $null
+if ($LASTEXITCODE -eq 0 -and $B) { try { $CAB = [Convert]::FromBase64String("$B") } catch { "$_" } }
+if (-not $CAB) {
+  "FAILED: no tls.crt read from Headlamp's certificate headlamp-tls-cert (see the error above, if any)"
+} else {
+  [IO.File]::WriteAllBytes($CA, $CAB)
+  foreach ($i in 1..12) {
+    $H = if ((curl.exe -s -o NUL -D - --suppress-connect-headers --connect-timeout 5 --max-time 10 --ssl-no-revoke --cacert $CA "https://$HEADLAMP_HOSTNAME/" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
+    if ($H -eq '200') { break }
+    Start-Sleep -Seconds 10
+  }
+  "Contour: $S; https://$HEADLAMP_HOSTNAME/ with only Headlamp's certificate trusted: HTTP $H"
 }
-"Contour: $S; https://$HEADLAMP_HOSTNAME/ with only Headlamp's certificate trusted: HTTP $H"
 Remove-Item -Force $CA
 ```
 
@@ -1373,6 +1405,8 @@ each person), as in step 5.
   `HEADLAMP_HOSTNAME`).
 - `Contour: invalid` or no status: `kubectl --kubeconfig <the VKS kubeconfig> -n headlamp describe
   httpproxy headlamp` says why; another HTTPProxy may already use the name.
+- `FAILED: no tls.crt read …`: the error above says why; with no error above, the Secret
+  `headlamp-tls-cert` holds no certificate yet: run step 9 (10.3), then this block again.
 
 ## 11. Add plugins (optional, cluster administrator)
 
