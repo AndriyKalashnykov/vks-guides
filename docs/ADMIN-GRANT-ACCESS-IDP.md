@@ -132,15 +132,15 @@ elif [ ! -f "$VCENTER_CA" ] || [ ! -s "$VCENTER_CA" ]; then
   echo "FAILED: not found: $VCENTER_CA"
 else
   B64="$(printf '%s:%s' "$SSO_USER" "$SSO_PASSWORD" | base64 | tr -d '\n')"; unset SSO_PASSWORD
-  TOK="$(printf 'header = "Authorization: Basic %s"\n' "$B64" | curl -sS --connect-timeout 20 --cacert "$VCENTER_CA" -X POST -K - "https://${VCENTER_FQDN}/api/session" | tr -d '"')"; unset B64
+  TOK="$(printf 'header = "Authorization: Basic %s"\n' "$B64" | SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --cacert "$VCENTER_CA" -X POST -K - "https://${VCENTER_FQDN}/api/session" | tr -d '"')"; unset B64
   case "$TOK" in
     ""|*"{"*|*" "*) LOGIN="no" ;;
     *) LOGIN="yes" ;;
   esac
-  api() { printf 'header = "vmware-api-session-id: %s"\n' "$TOK" | curl -sS --connect-timeout 20 --cacert "$VCENTER_CA" -K - "$@"; }
+  vks_api() { printf 'header = "vmware-api-session-id: %s"\n' "$TOK" | SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --cacert "$VCENTER_CA" -K - "$@"; }
   SUP=""; IDP=""
-  if [ "$LOGIN" = "yes" ]; then SUP="$(api "https://${VCENTER_FQDN}/api/vcenter/namespaces/instances/v2/${VSPHERE_NAMESPACE}" | jq -r '.supervisor // empty' 2>/dev/null)"; fi
-  if [ -n "$SUP" ]; then IDP="$(api "https://${VCENTER_FQDN}/api/vcenter/namespace-management/supervisors/${SUP}/identity/providers" | jq -r --arg n "$IDP_NAME" '.[]? | select(.display_name == $n) | .provider' 2>/dev/null)"; fi
+  if [ "$LOGIN" = "yes" ]; then SUP="$(vks_api "https://${VCENTER_FQDN}/api/vcenter/namespaces/instances/v2/${VSPHERE_NAMESPACE}" | jq -r '.supervisor // empty' 2>/dev/null)"; fi
+  if [ -n "$SUP" ]; then IDP="$(vks_api "https://${VCENTER_FQDN}/api/vcenter/namespace-management/supervisors/${SUP}/identity/providers" | jq -r --arg n "$IDP_NAME" '.[]? | select(.display_name == $n) | .provider' 2>/dev/null)"; fi
   URL="https://${VCENTER_FQDN}/api/vcenter/namespaces/instances/${VSPHERE_NAMESPACE}/access/no-domain/${KC_GROUP}?type=GROUP"
   if [ "$LOGIN" = "no" ]; then
     echo "FAILED: no vCenter session: the sign-in was refused or vCenter was not reached (answer: $TOK); a refused sign-in counts toward the SSO lock-out, so wait before you try again; nothing was changed"
@@ -150,15 +150,15 @@ else
     echo "FAILED: no identity provider ${IDP_NAME} on the Supervisor of ${VSPHERE_NAMESPACE} (step 1); nothing was changed"
   else
     if [ "$ROLE" = "REMOVE" ]; then
-      api -X DELETE "$URL"
-    elif api "$URL" | grep -q '"role"'; then
-      api -X PUT -H 'Content-Type: application/json' -d "{\"role\":\"${ROLE}\",\"identity_provider\":\"${IDP}\"}" "$URL"
+      vks_api -X DELETE "$URL"
+    elif vks_api "$URL" | grep -q '"role"'; then
+      vks_api -X PUT -H 'Content-Type: application/json' -d "{\"role\":\"${ROLE}\",\"identity_provider\":\"${IDP}\"}" "$URL"
     else
-      api -X POST -H 'Content-Type: application/json' -d "{\"role\":\"${ROLE}\",\"identity_provider\":\"${IDP}\"}" "$URL"
+      vks_api -X POST -H 'Content-Type: application/json' -d "{\"role\":\"${ROLE}\",\"identity_provider\":\"${IDP}\"}" "$URL"
     fi
-    echo "now: $(api "$URL")"
+    echo "now: $(vks_api "$URL")"
   fi
-  if [ "$LOGIN" = "yes" ]; then api -X DELETE "https://${VCENTER_FQDN}/api/session"; fi; unset TOK
+  if [ "$LOGIN" = "yes" ]; then vks_api -X DELETE "https://${VCENTER_FQDN}/api/session"; fi; unset TOK
 fi
 ```
 
@@ -183,13 +183,13 @@ if (-not $SSO_PASSWORD -or $SSO_PASSWORD.Length -eq 0) {
 } else {
   $B64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${SSO_USER}:" + [Net.NetworkCredential]::new('', $SSO_PASSWORD).Password))
   Remove-Variable SSO_PASSWORD
-  $TOK = ("header = `"Authorization: Basic $B64`"" | curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $VCENTER_CA -X POST -K - "https://$VCENTER_FQDN/api/session") -replace '"', ''
+  $TOK = ("header = `"Authorization: Basic $B64`"" | curl.exe -q -sS --connect-timeout 20 --ssl-no-revoke --cacert $VCENTER_CA -X POST -K - "https://$VCENTER_FQDN/api/session") -replace '"', ''
   Remove-Variable B64
-  function api { "header = `"vmware-api-session-id: $TOK`"" | curl.exe -sS --connect-timeout 20 --ssl-no-revoke --cacert $VCENTER_CA -K - @args }
+  function vks_api { "header = `"vmware-api-session-id: $TOK`"" | curl.exe -q -sS --connect-timeout 20 --ssl-no-revoke --cacert $VCENTER_CA -K - @args }
   $LOGIN = ("$TOK" -ne '' -and "$TOK" -notmatch '[{ ]')
   $SUP = $null; $IDP = $null
-  if ($LOGIN) { try { $SUP = (api "https://$VCENTER_FQDN/api/vcenter/namespaces/instances/v2/$VSPHERE_NAMESPACE" | ConvertFrom-Json).supervisor } catch { } }
-  if ($SUP) { $IDP = (@(api "https://$VCENTER_FQDN/api/vcenter/namespace-management/supervisors/$SUP/identity/providers" | ConvertFrom-Json) | Where-Object { $_.display_name -eq $IDP_NAME }).provider }
+  if ($LOGIN) { try { $SUP = (vks_api "https://$VCENTER_FQDN/api/vcenter/namespaces/instances/v2/$VSPHERE_NAMESPACE" | ConvertFrom-Json).supervisor } catch { } }
+  if ($SUP) { $IDP = (@(vks_api "https://$VCENTER_FQDN/api/vcenter/namespace-management/supervisors/$SUP/identity/providers" | ConvertFrom-Json) | Where-Object { $_.display_name -eq $IDP_NAME }).provider }
   $URL = "https://$VCENTER_FQDN/api/vcenter/namespaces/instances/$VSPHERE_NAMESPACE/access/no-domain/${KC_GROUP}?type=GROUP"
   if (-not $LOGIN) {
     "FAILED: no vCenter session: the sign-in was refused or vCenter was not reached (answer: $TOK); a refused sign-in counts toward the SSO lock-out, so wait before you try again; nothing was changed"
@@ -199,17 +199,17 @@ if (-not $SSO_PASSWORD -or $SSO_PASSWORD.Length -eq 0) {
     "FAILED: no identity provider $IDP_NAME on the Supervisor of $VSPHERE_NAMESPACE (step 1); nothing was changed"
   } else {
     if ($ROLE -eq "REMOVE") {
-      api -X DELETE $URL
+      vks_api -X DELETE $URL
     } else {
-      $METHOD = "POST"; if ((api $URL) -match '"role"') { $METHOD = "PUT" }
+      $METHOD = "POST"; if ((vks_api $URL) -match '"role"') { $METHOD = "PUT" }
       $BODY = Join-Path $env:TEMP ([guid]::NewGuid())
       Set-Content -Encoding ascii -Path $BODY -Value (@{ role = $ROLE; identity_provider = $IDP } | ConvertTo-Json -Compress)
-      api -X $METHOD -H "Content-Type: application/json" --data-binary "@$BODY" $URL
+      vks_api -X $METHOD -H "Content-Type: application/json" --data-binary "@$BODY" $URL
       Remove-Item -Force $BODY
     }
-    "now: $(api $URL)"
+    "now: $(vks_api $URL)"
   }
-  if ($LOGIN) { api -X DELETE "https://$VCENTER_FQDN/api/session" | Out-Null }; Remove-Variable TOK
+  if ($LOGIN) { vks_api -X DELETE "https://$VCENTER_FQDN/api/session" | Out-Null }; Remove-Variable TOK
 }
 ```
 
@@ -235,6 +235,16 @@ Kubernetes role in the vSphere Namespace (a RoleBinding `view:<prefix>:<group>`)
 - `FAILED: no identity provider …`: no provider with that **Provider Name** is registered on that
   Supervisor; check `IDP_NAME` (step 1), or register it first
   ([KEYCLOAK-VKS.md step 11](KEYCLOAK-VKS.md#11-register-keycloak-with-the-supervisor-optional)).
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks there (the password line first), then close
+  that terminal. A proxy set in this terminal that your `.curlrc` alone exempted vCenter from: run
+  `export NO_PROXY="<vcenter-host>,${NO_PROXY:-$no_proxy}" no_proxy="<vcenter-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<vcenter-host>,$env:NO_PROXY"`), where `<vcenter-host>` is the address you set in
+  `VCENTER_FQDN` at the top of the second block, and run both blocks again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches vCenter directly.
 
 **Provider registered again:** after the provider was removed and registered again, run this block
 for each group again.

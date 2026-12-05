@@ -1453,7 +1453,7 @@ elif ! B="$(vks_kc get secret octopus-adminpassword -o jsonpath='{.data.secret}'
 elif T="$(umask 077 && mktemp -d)"; then
   U="https://${IP}/api"
   C="$(printf '%s' "$B" | base64 -d | jq -Rc '{Username: "admin", Password: ., RememberMe: false}' \
-       | command curl -q -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
+       | SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
            -H 'Content-Type: application/json' --data-binary @- "$U/users/login" \
        | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
   case "$C" in
@@ -1468,7 +1468,7 @@ elif T="$(umask 077 && mktemp -d)"; then
     else
       echo "FAILED: Octopus did not return its version"
     fi
-    if L="$(command curl -q -fsS --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" "$U/licenses/licenses-current-status")" \
+    if L="$(SSLKEYLOGFILE= command curl -q -fsS --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" "$U/licenses/licenses-current-status")" \
        && printf '%s\n' "$L" | jq -e 'has("IsCompliant")' >/dev/null 2>&1; then
       printf '%s\n' "$L" | jq -r '"licence compliant: \(.IsCompliant)", "limits: " + ([.Limits[] | "\(.Name) \(.EffectiveLimit)"] | join(", "))'
     else
@@ -1633,7 +1633,7 @@ VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 OCTOPUS_CA="$HOME/octopus-ca.pem"
 
 vks_kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n octopus "$@"; }
-vks_api() { command curl -q -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" -H 'Content-Type: application/json' "$@"; }
+vks_api() { SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -b "$T/jar" -K "$T/csrf.cfg" -H 'Content-Type: application/json' "$@"; }
 vks_has() { J="$(vks_api -f "$U/Spaces-1/$1/all")" && printf '%s\n' "$J" | jq -r --arg n "$2" 'if type == "array" then any(.[]; .Name == $n) else empty end' 2>/dev/null; }
 vks_code() { LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' "$T/h" 2>/dev/null | tail -n 1; rm -f "$T/h"; }
 vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
@@ -1656,7 +1656,7 @@ elif ! B="$(vks_kc get secret octopus-adminpassword -o jsonpath='{.data.secret}'
 elif T="$(umask 077 && mktemp -d)"; then
   U="https://${IP}/api"
   C="$(printf '%s' "$B" | base64 -d | jq -Rc '{Username: "admin", Password: .}' \
-       | command curl -q -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
+       | SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --cacert "$OCTOPUS_CA" -c "$T/jar" -o "$T/answer" -D - --suppress-connect-headers \
            -H 'Content-Type: application/json' --data-binary @- "$U/users/login" \
        | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
   case "$C" in

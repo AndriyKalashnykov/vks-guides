@@ -158,7 +158,7 @@ blocks; there is nothing to build.
   `function k` and a quoted name still leave every call alias-expanded; `unalias k` first fails in a zsh paste and
   removes the reader's alias. Older blocks are not yet changed, besides the sh blocks of KEYCLOAK-VKS steps 2 and 3,
   NEXUS steps 1 and 3, OCTOPUS steps 1, 3 (its second block), 6 and 7, GITLAB step 1, CICD steps 4 and 7 (With Gitea
-  and Tekton: the block that calls Gitea's API) and 6 (With GitLab), and
+  and Tekton: the block that calls Gitea's API) and 6 (With GitLab), ADMIN-GRANT-ACCESS-IDP step 2, and
   the sh and PowerShell blocks of NEXUS steps 8 and 9 (the second block of each), OCTOPUS steps 9 (the terminal check)
   and 10, CD-OCTOPUS steps 1, 3 (its second pair), 6, 9 (the sh block), 11 (the pair that
   makes the repository `app`) and 12 (the token rotation), and TEKTON step 5 (Send a request). The walkbox runner starts
@@ -188,6 +188,9 @@ blocks; there is nothing to build.
   `FAILED: …` line names the HTTP status, so that a refusal with an empty body still says something. A reason
   that quotes a password the block holds is withheld (`vks_holds`: NEXUS steps 8 and 9, OCTOPUS steps 9 and 10,
   CD-OCTOPUS steps 6 and 12). No guide block or example sends a request body with `curl -f` (scanned 2026-12-01).
+  An sh curl that sends or receives a credential (a password, token, cookie or a `-K` file with one) is
+  `SSLKEYLOGFILE= command curl -q …`, with nothing after the `=`; no PowerShell twin: Windows' own curl.exe
+  (Schannel) writes no key log (scanned 2026-12-04: 27 of 27).
 - A check whose output goes through `sed`/`grep` to print its result also prints `FAILED: …` when that result
   is missing: a tool that fails before the pipe leaves the reader with no line at all. OCTOPUS step 8 piped
   `curl --http2 -v` into `sed`, and on Photon OS 5 (curl 8.22 without HTTP/2) printed nothing (#257). Prefer a

@@ -1144,10 +1144,10 @@ U="https://${NEXUS_REGISTRY}/service/rest/v1"
 vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
 vks_cfg() { printf 'user = "admin:%s"\n' "$(vks_esc "$1")" > "$T/admin.cfg"; }
-vks_nx() { command curl -q -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
+vks_nx() { SSLKEYLOGFILE= command curl -q -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
 vks_send() {
   rm -f "$T/answer"
-  C="$(command curl -q -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
+  C="$(SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
     | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
   case "$C" in
     2??) return 0 ;;
@@ -1334,10 +1334,10 @@ U="https://${NEXUS_REGISTRY}/service/rest/v1"
 V="nx-repository-view-docker-${NEXUS_REPO}"
 vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 vks_holds() { [ -n "$2" ] || return 1; case "$1" in *"$2"*|*"$(vks_esc "$2")"*) return 0 ;; esac; return 1; }
-vks_nx() { command curl -q -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
+vks_nx() { SSLKEYLOGFILE= command curl -q -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" "$@"; }
 vks_send() {
   rm -f "$T/answer"
-  C="$(command curl -q -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
+  C="$(SSLKEYLOGFILE= command curl -q -sS --connect-timeout 20 --cacert "$NEXUS_CA" -K "$T/admin.cfg" -o "$T/answer" -D - --suppress-connect-headers -X "$1" -H "Content-Type: $2" --data-binary @- "$U/$3" \
     | LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' | tail -n 1)"
   case "$C" in
     2??) return 0 ;;
