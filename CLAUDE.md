@@ -125,10 +125,13 @@ blocks; there is nothing to build.
   `FAILED: …`. Never `{{index .data "<key>" | base64decode}}` or `{{.data.<key> | base64decode}}`: with the key
   missing, kubectl exits 1 and prints the WHOLE Secret to stdout, so into the file, pipe or terminal of the block;
   a value that is not base64 does the same, in the `with` form too, so read the exit code (MEASURED 2026-12-01,
-  kubectl 1.37). Exempt: a Secret with one key, a variable the block never prints, and a file only the reader can
-  open (0600, or inside a 0700 temporary folder) that the block deletes (SUPERVISOR-LOGIN, KEYCLOAK-VKS step 12,
-  CA-ISSUER-NAMESPACE, CA-CLUSTERISSUER, `examples/kubeconfig-builtin-admin.sh`: no leak seen in 42 readable runs,
-  MEASURED 2026-12-01). Not yet changed: ARGOCD.
+  kubectl 1.37). In PowerShell write `{{with .data.<key>}}{{base64decode .}}{{end}}` (a key that is a name) or the
+  jsonpath form: Windows PowerShell 5.1 drops the double quotes inside a native argument, and `{{with index .data
+  value}}` does not parse (INFERRED from the measured jsonpath case; kubectl's parse error MEASURED 2026-12-04). A
+  kubeconfig read this way is also checked non-empty (`[ -s ]`): `kubectl config view` accepts an empty file (rc 0,
+  MEASURED 2026-12-04). Exempt (older text only; every guide uses the guarded form besides ARGOCD, not yet changed):
+  a Secret with one key, a variable the block never prints, and a file only the reader can open (0600, or inside a
+  0700 temporary folder) that the block deletes (no leak seen in 42 readable runs, MEASURED 2026-12-01).
 - Downloads use `--connect-timeout 20 --speed-time 60`; a file is replaced only after it checks out.
 - Readers may have `alias mv='mv -i'`, `cp='cp -i'` and `rm='rm -i'` (AlmaLinux root's default): a
   prompt reads the next pasted line as its answer. In a new or changed block, a command that replaces a
