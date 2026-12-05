@@ -129,7 +129,8 @@ blocks; there is nothing to build.
   jsonpath form: Windows PowerShell 5.1 drops the double quotes inside a native argument, and `{{with index .data
   value}}` does not parse (INFERRED from the measured jsonpath case; kubectl's parse error MEASURED 2026-12-04). A
   kubeconfig read this way is also checked non-empty (`[ -s ]`): `kubectl config view` accepts an empty file (rc 0,
-  MEASURED 2026-12-04). Exempt (older text only; every guide uses the guarded form besides ARGOCD, not yet changed):
+  MEASURED 2026-12-04). Exempt (older text only; every guide's go-template Secret read uses the `with` form,
+  scanned 2026-12-04; older jsonpath reads such as HEADLAMP's are not yet checked for empty):
   a Secret with one key, a variable the block never prints, and a file only the reader can open (0600, or inside a
   0700 temporary folder) that the block deletes (no leak seen in 42 readable runs, MEASURED 2026-12-01).
 - Downloads use `--connect-timeout 20 --speed-time 60`; a file is replaced only after it checks out.

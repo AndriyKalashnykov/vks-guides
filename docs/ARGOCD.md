@@ -287,9 +287,22 @@ ARGOCD_NAMESPACE="my-namespace"
 ARGOCD_INSTANCE="argocd-1"
 
 kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='https://{.status.externalIP}{"\n"}'
-{ kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret argocd-server-tls -o go-template='{{index .data "tls.crt" | base64decode}}' 2>/dev/null \
-  || kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret argocd-secret -o go-template='{{index .data "tls.crt" | base64decode}}'; } | openssl x509 -noout -fingerprint -sha256
-kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret argocd-initial-admin-secret -o go-template='{{.data.password | base64decode}}{{"\n"}}'
+CRT="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret argocd-server-tls -o go-template='{{with index .data "tls.crt"}}{{base64decode .}}{{end}}' 2>/dev/null)" || CRT=""
+if [ -z "$CRT" ]; then
+  CRT="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret argocd-secret -o go-template='{{with index .data "tls.crt"}}{{base64decode .}}{{end}}')" || CRT=""
+fi
+if [ -n "$CRT" ]; then
+  printf '%s\n' "$CRT" | openssl x509 -noout -fingerprint -sha256
+else
+  echo "FAILED: no tls.crt in argocd-server-tls or argocd-secret"
+fi
+PASS="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret argocd-initial-admin-secret -o go-template='{{with index .data "password"}}{{base64decode .}}{{end}}')" || PASS=""
+if [ -n "$PASS" ]; then
+  printf '%s\n' "$PASS"
+else
+  echo "FAILED: no password in argocd-initial-admin-secret"
+fi
+unset PASS
 ```
 
 **Windows (PowerShell):**
@@ -302,14 +315,27 @@ $ARGOCD_INSTANCE = "argocd-1"
 
 $global:LASTEXITCODE = $null
 kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='https://{.status.externalIP}{''\n''}'
+$global:LASTEXITCODE = $null
 $CRT = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret argocd-server-tls -o jsonpath='{.data.tls\.crt}' 2>$null
-if (-not $CRT) { $CRT = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret argocd-secret -o jsonpath='{.data.tls\.crt}' }
+if ($LASTEXITCODE -ne 0 -or -not $CRT) {
+  $global:LASTEXITCODE = $null
+  $CRT = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret argocd-secret -o jsonpath='{.data.tls\.crt}'
+}
 if ($LASTEXITCODE -eq 0 -and $CRT) {
   $X = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($CRT))
   $H = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($X.RawData))
   "sha256 Fingerprint=$($H.Replace('-', ':'))"
+} else {
+  "FAILED: no tls.crt in argocd-server-tls or argocd-secret"
 }
-kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret argocd-initial-admin-secret -o go-template='{{.data.password | base64decode}}'
+$global:LASTEXITCODE = $null
+$PASS = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret argocd-initial-admin-secret -o go-template='{{with .data.password}}{{base64decode .}}{{end}}'
+if ($LASTEXITCODE -eq 0 -and $PASS) {
+  $PASS
+} else {
+  "FAILED: no password in argocd-initial-admin-secret"
+}
+Remove-Variable PASS
 ```
 
 **Expect:** `https://<address>`, `sha256 Fingerprint=…` (`SHA256 Fingerprint=` on macOS), then the
@@ -332,6 +358,13 @@ password on a line of its own.
   (a server that restarts then stops with `private key does not match public key`).
 - `secrets "argocd-initial-admin-secret" not found`: someone changed the admin password and
   removed the first one. Ask them for it.
+- `Unauthorized`: run [Renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login), then this
+  block again.
+- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+- `FAILED: no tls.crt in argocd-server-tls or argocd-secret` with no error above it: ArgoCD has not
+  made its certificate yet. Wait a minute and run the block again.
+- `FAILED: no password in argocd-initial-admin-secret` with no error above it: the Secret holds no
+  password. Ask whoever changed the admin password for it.
 
 This guide needs no `argocd` program. Broadcom builds it two ways: `vcf argocd`, from the
 [VCF CLI](VCF.md) plugin bundle, and `argocd-cli-…-vcf.gz` (amd64) on this service's download
@@ -945,12 +978,20 @@ VSPHERE_NAMESPACE="my-namespace"
 VKS_CLUSTER="my-vks-cluster"
 
 kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get managedentity
-CERT="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret "cls-vks-${VSPHERE_NAMESPACE}-${VKS_CLUSTER}" \
-  -o go-template='{{.data.config | base64decode}}' | jq -r '.tlsClientConfig.certData // empty | @base64d')"
-if [ -z "$CERT" ]; then
-  echo "No certificate stored for ${VKS_CLUSTER}-${VSPHERE_NAMESPACE} (see the error above)"
+if ! command -v jq >/dev/null 2>&1; then
+  echo "MISSING: jq (PREREQS.md)"
 else
-  printf '%s\n' "$CERT" | openssl x509 -noout -subject -enddate
+  CFG="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret "cls-vks-${VSPHERE_NAMESPACE}-${VKS_CLUSTER}" \
+    -o go-template='{{with index .data "config"}}{{base64decode .}}{{end}}')" || CFG=""
+  CERT=""
+  if [ -n "$CFG" ]; then
+    CERT="$(printf '%s\n' "$CFG" | jq -r '.tlsClientConfig.certData // empty | @base64d')"
+  fi
+  if [ -z "$CERT" ]; then
+    echo "FAILED: no certificate stored for ${VKS_CLUSTER}-${VSPHERE_NAMESPACE}"
+  else
+    printf '%s\n' "$CERT" | openssl x509 -noout -subject -enddate
+  fi
 fi
 ```
 
@@ -969,10 +1010,10 @@ $VKS_CLUSTER = "my-vks-cluster"
 $global:LASTEXITCODE = $null
 kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get managedentity
 $C = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret "cls-vks-${VSPHERE_NAMESPACE}-${VKS_CLUSTER}" `
-  -o go-template='{{.data.config | base64decode}}'
+  -o go-template='{{with .data.config}}{{base64decode .}}{{end}}'
 $D = if ($LASTEXITCODE -eq 0 -and $C) { ($C | Out-String | ConvertFrom-Json).tlsClientConfig.certData }
 if (-not $D) {
-  "No certificate stored for ${VKS_CLUSTER}-${VSPHERE_NAMESPACE} (see the error above)"
+  "FAILED: no certificate stored for ${VKS_CLUSTER}-${VSPHERE_NAMESPACE}"
 } else {
   $X = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($D))
   "subject=$($X.Subject)"
@@ -995,6 +1036,10 @@ if (-not $D) {
   `MissingRoleBinding`: the RoleBinding above is missing.
 - `secrets "cls-vks-…" not found`: `kubectl --kubeconfig <Supervisor kubeconfig> -n <ArgoCD
   namespace> get secret -l argocd.argoproj.io/secret-type=cluster` lists the stored destinations.
+- `FAILED: no certificate stored for …` with no error above it: the Secret holds no certificate
+  for the cluster. Delete the destination (`kubectl --kubeconfig <Supervisor kubeconfig> -n <ArgoCD
+  namespace> delete managedentity vks-<namespace>-<cluster>`) and run the block above again.
+- `MISSING: jq (PREREQS.md)`: install jq ([PREREQS.md](PREREQS.md)) and run the block again.
 
 **Who can use ArgoCD's login:** anyone who may read Secrets in `ARGOCD_NAMESPACE`, or log in to
 this ArgoCD as `admin`, can use the cluster as its administrator until that certificate ends.
@@ -1012,8 +1057,8 @@ SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
 VSPHERE_NAMESPACE="my-namespace"
 VKS_CLUSTER="my-vks-cluster"
 
-if K="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "${VKS_CLUSTER}-kubeconfig" -o go-template='{{.data.value | base64decode}}')" \
-  && C="$(printf '%s\n' "$K" | sed -n 's/^ *client-certificate-data: //p')" && [ -n "$C" ]; then
+if K="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "${VKS_CLUSTER}-kubeconfig" -o go-template='{{with index .data "value"}}{{base64decode .}}{{end}}')" \
+  && [ -n "$K" ] && C="$(printf '%s\n' "$K" | sed -n 's/^ *client-certificate-data: //p')" && [ -n "$C" ]; then
   printf '%s' "$C" | openssl base64 -d -A | openssl x509 -noout -enddate
 else
   echo "FAILED: cannot read ${VKS_CLUSTER}-kubeconfig (see the error above)"
