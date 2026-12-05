@@ -2254,24 +2254,24 @@ NEXUS_BACKUP="$HOME/nexus-backup-20260101-120000"
 VKS_KUBECONFIG="$HOME/.kube/${VKS_CLUSTER}.kubeconfig"
 
 B="$NEXUS_BACKUP"
-kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n nexus "$@"; }
-I="$(kc get statefulset nexus postgres -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.containers[0].image}{"\n"}{end}')"
+vks_kc() { kubectl --kubeconfig "$VKS_KUBECONFIG" -n nexus "$@"; }
+I="$(vks_kc get statefulset nexus postgres -o jsonpath='{range .items[*]}{.metadata.name}={.spec.template.spec.containers[0].image}{"\n"}{end}')"
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
 elif [ ! -s "$B/nexus-db.dump" ] || [ ! -e "$B/keystores/node" ] || [ ! -d "$B/blobs" ] || [ ! -s "$B/images.txt" ]; then
   echo "MISSING: a complete backup in $B (step 12)"
 elif [ -z "$I" ] || [ "$I" != "$(tr -d '\r' < "$B/images.txt")" ]; then
   echo "STOPPED: Nexus runs other images than the backup:"; printf '%s\n' "$I"; echo "backup:"; tr -d '\r' < "$B/images.txt"
-elif ! { kc scale statefulset nexus --replicas=0 && kc wait --for=delete pod/nexus-0 --timeout=5m; }; then
+elif ! { vks_kc scale statefulset nexus --replicas=0 && vks_kc wait --for=delete pod/nexus-0 --timeout=5m; }; then
   echo "FAILED: Nexus did not stop (see the error above)"
-elif ! { kc cp "$B/nexus-db.dump" postgres-0:/tmp/nexus-db.dump && kc exec postgres-0 -- sh -c \
+elif ! { vks_kc cp "$B/nexus-db.dump" postgres-0:/tmp/nexus-db.dump && vks_kc exec postgres-0 -- sh -c \
     'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE nexus WITH (FORCE)" -c "CREATE DATABASE nexus OWNER $POSTGRES_USER" && pg_restore -U "$POSTGRES_USER" -d nexus --no-owner --no-acl --exit-on-error --single-transaction /tmp/nexus-db.dump'; }; then
-  kc exec postgres-0 -- rm -f /tmp/nexus-db.dump
+  vks_kc exec postgres-0 -- rm -f /tmp/nexus-db.dump
   echo "FAILED: the database was not restored (see the error above); Nexus stays stopped"
 else
-  kc exec postgres-0 -- rm -f /tmp/nexus-db.dump
-  P="$(kc get statefulset postgres -o jsonpath='{.spec.template.spec.containers[0].image}')"
-  kc apply -f - <<EOF
+  vks_kc exec postgres-0 -- rm -f /tmp/nexus-db.dump
+  P="$(vks_kc get statefulset postgres -o jsonpath='{.spec.template.spec.containers[0].image}')"
+  vks_kc apply -f - <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -2304,16 +2304,18 @@ spec:
         claimName: data-nexus-0
 EOF
   E="$(cd "$B" >/dev/null && find blobs keystores -type f | LC_ALL=C sort)"
-  if kc wait --for=condition=Ready pod/nexus-restore --timeout=5m \
-     && kc exec nexus-restore -- rm -rf /nexus-data/blobs /nexus-data/keystores /nexus-data/admin.password \
-     && (cd "$B" >/dev/null && kc cp blobs nexus-restore:/nexus-data/blobs && kc cp keystores nexus-restore:/nexus-data/keystores) \
-     && G="$(kc exec nexus-restore -- sh -c 'cd /nexus-data && find blobs keystores -type f | LC_ALL=C sort')" \
+  if vks_kc wait --for=condition=Ready pod/nexus-restore --timeout=5m \
+     && vks_kc exec nexus-restore -- rm -rf /nexus-data/blobs /nexus-data/keystores /nexus-data/admin.password \
+     && (cd "$B" >/dev/null && vks_kc cp blobs nexus-restore:/nexus-data/blobs && vks_kc cp keystores nexus-restore:/nexus-data/keystores) \
+     && G="$(vks_kc exec nexus-restore -- sh -c 'cd /nexus-data && find blobs keystores -type f | LC_ALL=C sort')" \
      && [ "$G" = "$E" ]; then
-    kc delete pod nexus-restore --wait >/dev/null
-    if ! { kc scale statefulset nexus --replicas=1 && kc rollout status statefulset/nexus --timeout=15m; }; then
+    vks_kc delete pod nexus-restore --wait >/dev/null
+    if ! { vks_kc scale statefulset nexus --replicas=1 && vks_kc rollout status statefulset/nexus --timeout=15m; }; then
       echo "FAILED: Nexus did not start after the restore (see If not)"
     else
-      if [ "$(kc get secret nexus-ca -o jsonpath='{.data.tls\.crt}')" = "$(jq -r '.data["tls.crt"]' "$B/nexus-ca.json")" ]; then
+      if ! C="$(vks_kc get secret nexus-ca -o jsonpath='{.data.tls\.crt}')" || [ -z "$C" ]; then
+        echo "FAILED: no tls.crt read from the Secret nexus-ca (see the error above, if any)"
+      elif [ "$C" = "$(jq -r '.data["tls.crt"]' "$B/nexus-ca.json")" ]; then
         echo "CA: the backup's"
       else
         echo "CA: not the backup's"
@@ -2321,7 +2323,7 @@ EOF
       echo "restored from $B ($(printf '%s\n' "$E" | grep -c .) files)"
     fi
   else
-    kc delete pod nexus-restore --ignore-not-found >/dev/null
+    vks_kc delete pod nexus-restore --ignore-not-found >/dev/null
     echo "FAILED: the files were not restored (see the error above); Nexus stays stopped"
   fi
 fi
@@ -2337,9 +2339,9 @@ $VKS_CLUSTER = "my-nexus-cluster"
 $NEXUS_BACKUP = "$HOME\nexus-backup-20260101-120000"
 $VKS_KUBECONFIG = "$HOME\.kube\${VKS_CLUSTER}.kubeconfig"
 
-function kc { $input | kubectl --kubeconfig $VKS_KUBECONFIG -n nexus @args }
+function vks_kc { $input | kubectl --kubeconfig $VKS_KUBECONFIG -n nexus @args }
 $global:LASTEXITCODE = $null
-$I = "nexus=$(kc get statefulset nexus -o 'jsonpath={.spec.template.spec.containers[0].image}')`npostgres=$(kc get statefulset postgres -o 'jsonpath={.spec.template.spec.containers[0].image}')"
+$I = "nexus=$(vks_kc get statefulset nexus -o 'jsonpath={.spec.template.spec.containers[0].image}')`npostgres=$(vks_kc get statefulset postgres -o 'jsonpath={.spec.template.spec.containers[0].image}')"
 $BI = if (Test-Path "$NEXUS_BACKUP\images.txt") { @(Get-Content "$NEXUS_BACKUP\images.txt" | Where-Object { $_ }) -join "`n" }
 if (-not ((Test-Path "$NEXUS_BACKUP\nexus-db.dump") -and (Test-Path "$NEXUS_BACKUP\keystores\node") -and (Test-Path "$NEXUS_BACKUP\blobs") -and $BI)) {
   "MISSING: a complete backup in $NEXUS_BACKUP (step 12)"
@@ -2347,17 +2349,17 @@ if (-not ((Test-Path "$NEXUS_BACKUP\nexus-db.dump") -and (Test-Path "$NEXUS_BACK
   "STOPPED: Nexus runs other images than the backup:"; $I; "backup:"; $BI
 } else {
   Push-Location $NEXUS_BACKUP
-  kc scale statefulset nexus --replicas=0
-  if ($LASTEXITCODE -eq 0) { kc wait --for=delete pod/nexus-0 --timeout=5m }
+  vks_kc scale statefulset nexus --replicas=0
+  if ($LASTEXITCODE -eq 0) { vks_kc wait --for=delete pod/nexus-0 --timeout=5m }
   $UP = $LASTEXITCODE
-  if ($UP -eq 0) { kc cp nexus-db.dump postgres-0:/tmp/nexus-db.dump }
+  if ($UP -eq 0) { vks_kc cp nexus-db.dump postgres-0:/tmp/nexus-db.dump }
   if ($UP -eq 0 -and $LASTEXITCODE -eq 0) {
-    kc exec postgres-0 '--' sh -c 'psql -U \"$POSTGRES_USER\" -d postgres -v ON_ERROR_STOP=1 -c \"DROP DATABASE nexus WITH (FORCE)\" -c \"CREATE DATABASE nexus OWNER $POSTGRES_USER\" && pg_restore -U \"$POSTGRES_USER\" -d nexus --no-owner --no-acl --exit-on-error --single-transaction /tmp/nexus-db.dump'
+    vks_kc exec postgres-0 '--' sh -c 'psql -U \"$POSTGRES_USER\" -d postgres -v ON_ERROR_STOP=1 -c \"DROP DATABASE nexus WITH (FORCE)\" -c \"CREATE DATABASE nexus OWNER $POSTGRES_USER\" && pg_restore -U \"$POSTGRES_USER\" -d nexus --no-owner --no-acl --exit-on-error --single-transaction /tmp/nexus-db.dump'
   }
   $DB = $LASTEXITCODE
-  if ($UP -eq 0) { kc exec postgres-0 '--' rm -f /tmp/nexus-db.dump }
+  if ($UP -eq 0) { vks_kc exec postgres-0 '--' rm -f /tmp/nexus-db.dump }
   if ($UP -ne 0) { "FAILED: Nexus did not stop (see the error above)" } elseif ($DB -ne 0) { "FAILED: the database was not restored (see the error above); Nexus stays stopped" } else {
-    $P = kc get statefulset postgres -o 'jsonpath={.spec.template.spec.containers[0].image}'
+    $P = vks_kc get statefulset postgres -o 'jsonpath={.spec.template.spec.containers[0].image}'
     @"
 apiVersion: v1
 kind: Pod
@@ -2389,25 +2391,26 @@ spec:
     - name: data
       persistentVolumeClaim:
         claimName: data-nexus-0
-"@ | kc apply -f -
+"@ | vks_kc apply -f -
     $E = @(Get-ChildItem -Recurse -File -Force -Path blobs, keystores | Resolve-Path -Relative | ForEach-Object { ($_ -replace '^\.\\', '') -replace '\\', '/' } | Sort-Object) -join "`n"
-    if ($LASTEXITCODE -eq 0) { kc wait --for=condition=Ready pod/nexus-restore --timeout=5m }
-    if ($LASTEXITCODE -eq 0) { kc exec nexus-restore '--' rm -rf /nexus-data/blobs /nexus-data/keystores /nexus-data/admin.password }
-    if ($LASTEXITCODE -eq 0) { kc cp blobs nexus-restore:/nexus-data/blobs }
-    if ($LASTEXITCODE -eq 0) { kc cp keystores nexus-restore:/nexus-data/keystores }
+    if ($LASTEXITCODE -eq 0) { vks_kc wait --for=condition=Ready pod/nexus-restore --timeout=5m }
+    if ($LASTEXITCODE -eq 0) { vks_kc exec nexus-restore '--' rm -rf /nexus-data/blobs /nexus-data/keystores /nexus-data/admin.password }
+    if ($LASTEXITCODE -eq 0) { vks_kc cp blobs nexus-restore:/nexus-data/blobs }
+    if ($LASTEXITCODE -eq 0) { vks_kc cp keystores nexus-restore:/nexus-data/keystores }
     $G = ''
-    if ($LASTEXITCODE -eq 0) { $G = @(kc exec nexus-restore '--' sh -c 'cd /nexus-data && find blobs keystores -type f' | Sort-Object) -join "`n" }
+    if ($LASTEXITCODE -eq 0) { $G = @(vks_kc exec nexus-restore '--' sh -c 'cd /nexus-data && find blobs keystores -type f' | Sort-Object) -join "`n" }
     if ($LASTEXITCODE -eq 0 -and $G -eq $E) {
-      kc delete pod nexus-restore --wait | Out-Null
-      kc scale statefulset nexus --replicas=1
-      if ($LASTEXITCODE -eq 0) { kc rollout status statefulset/nexus --timeout=15m }
+      vks_kc delete pod nexus-restore --wait | Out-Null
+      vks_kc scale statefulset nexus --replicas=1
+      if ($LASTEXITCODE -eq 0) { vks_kc rollout status statefulset/nexus --timeout=15m }
       if ($LASTEXITCODE -ne 0) { "FAILED: Nexus did not start after the restore (see If not)" } else {
-        $C = kc get secret nexus-ca -o 'jsonpath={.data.tls\.crt}'
-        if ($C -eq (Get-Content -Raw nexus-ca.json | ConvertFrom-Json).data.'tls.crt') { "CA: the backup's" } else { "CA: not the backup's" }
+        $global:LASTEXITCODE = $null
+        $C = vks_kc get secret nexus-ca -o 'jsonpath={.data.tls\.crt}'
+        if ($LASTEXITCODE -ne 0 -or -not $C) { "FAILED: no tls.crt read from the Secret nexus-ca (see the error above, if any)" } elseif ($C -eq (Get-Content -Raw nexus-ca.json | ConvertFrom-Json).data.'tls.crt') { "CA: the backup's" } else { "CA: not the backup's" }
         "restored from $NEXUS_BACKUP ($(@($E -split "`n").Count) files)"
       }
     } else {
-      kc delete pod nexus-restore --ignore-not-found | Out-Null
+      vks_kc delete pod nexus-restore --ignore-not-found | Out-Null
       "FAILED: the files were not restored (see the error above); Nexus stays stopped"
     }
   }
@@ -2425,10 +2428,14 @@ Sign in to Nexus with the admin password it had when the backup was made; step 1
 **If not:**
 - `STOPPED: Nexus runs other images than the backup`: run step 6 with the image names in
   `images.txt`, then this block again.
-- `FAILED: …`: Nexus stays stopped; fix the error shown and run the block again (it replaces
-  everything again).
+- `FAILED: no tls.crt read from the Secret nexus-ca`, then `restored from …`: the restore is done
+  and Nexus runs; only the CA check did not run. The error above says why; when the Secret `nexus-ca`
+  is missing or holds no CA, put the backup's CA back (the first block, and its **If not:**, which
+  ends with step 5), then run this block again; or run step 5 and do as for `CA: not the backup's` below.
 - `FAILED: Nexus did not start after the restore`: run
   `kubectl --kubeconfig <file> -n nexus logs nexus-0 -c nexus --tail=50` and fix the error shown.
+- Any other `FAILED: …` above (Nexus did not stop, the database or files were not restored): Nexus
+  stays stopped; fix the error shown and run the block again (it replaces everything again).
 - `CA: not the backup's`: the cluster has another CA than the backup (step 5 made a new one). Those
   who push and pull no longer trust Nexus: run steps 7, 10 and 11 again, or remove the CA (the
   first block's **If not:**) and run steps 5 to 7 and this block again.

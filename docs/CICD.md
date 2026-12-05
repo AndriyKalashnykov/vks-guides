@@ -126,8 +126,12 @@ else
   done
   T="$(kubectl --kubeconfig "$VKS_KUBECONFIG" get clusterinterceptor/github clusterinterceptor/cel clusterrole/tekton-triggers-eventlistener-roles -o name 2>/dev/null)"
   echo "Tekton Triggers objects: $(printf '%s\n' "$T" | grep -c .)"
-  echo "ArgoCD destinations: $(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret -l argocd.argoproj.io/secret-type=cluster -o json \
-    | jq -r '[.items[].data.name // empty | @base64d] | join(" ")')"
+  if ! D="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret -l argocd.argoproj.io/secret-type=cluster -o json)" \
+     || ! D="$(printf '%s\n' "$D" | jq -r '[.items[].data.name // empty | @base64d] | join(" ")')"; then
+    echo "FAILED: cannot read ArgoCD's destinations (see the error above)"
+  else
+    echo "ArgoCD destinations: $D"
+  fi
 fi
 ```
 
@@ -162,8 +166,15 @@ if (-not $SUP) { "FAILED: cannot read the Supervisor (see the error above)" } el
     }
     $T = @(kubectl --kubeconfig $VKS_KUBECONFIG get clusterinterceptor/github clusterinterceptor/cel clusterrole/tekton-triggers-eventlistener-roles -o name 2>$null)
     "Tekton Triggers objects: $(@($T | Where-Object { $_ }).Count)"
-    $C = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret -l argocd.argoproj.io/secret-type=cluster -o json | Out-String | ConvertFrom-Json
-    "ArgoCD destinations: $(@($C.items | Where-Object { $_.data.name } | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_.data.name)) }) -join ' ')"
+    $global:LASTEXITCODE = $null
+    $RAW = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret -l argocd.argoproj.io/secret-type=cluster -o json | Out-String
+    $C = $null
+    if ($LASTEXITCODE -eq 0) { try { $C = $RAW | ConvertFrom-Json -ErrorAction Stop } catch { "$_" } }
+    if ($null -eq $C) {
+      "FAILED: cannot read ArgoCD's destinations (see the error above)"
+    } else {
+      "ArgoCD destinations: $(@($C.items | Where-Object { $_.data.name } | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_.data.name)) }) -join ' ')"
+    }
   }
 }
 ```
@@ -181,11 +192,13 @@ Namespace>` among the names.
 - `FAILED: … has no supervisor-uid` or `… belongs to another Supervisor (…)`: `SUPERVISOR_CONTEXT`
   must name the Supervisor that Harbor runs on; see [HARBOR.md](HARBOR.md#1-check-the-supervisor) step 1.
 - `Harbor <name>:` other than `200`: see [HARBOR.md](HARBOR.md#9-save-harbors-ca-and-log-in) step 9.
+- `FAILED: cannot read ArgoCD's destinations`: the error above says why (`Unauthorized`: [renew the
+  Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login); `jq: command not found`: [PREREQS.md](PREREQS.md)).
 - A `0` for your Git server, or `Tekton Triggers objects:` under 3 with Gitea and Tekton: do its
   guide first (the table above); for Tekton, [TEKTON.md](TEKTON.md) step 1, then step 2 (A) or
   step 3 (B).
 - `namespace cicd-demo: 1`: an earlier run of this guide is still there; remove it with step 9.
-- `ArgoCD destinations:` empty, or an error before it: log in again ([SUPERVISOR-LOGIN.md](SUPERVISOR-LOGIN.md#renew-the-supervisor-login)), or add
+- `ArgoCD destinations:` empty: log in again ([SUPERVISOR-LOGIN.md](SUPERVISOR-LOGIN.md#renew-the-supervisor-login)), or add
   the cluster with [ARGOCD.md](ARGOCD.md#7-add-the-vks-cluster-to-argocd) step 7. If the cluster is there under another name, put
   that name in step 5's `DESTINATION`.
 
@@ -2270,6 +2283,9 @@ EOF
   fi
   if [ -z "$GITEA_PASSWORD" ]; then
     echo "FAILED: no Gitea password in this terminal; type it (step 4), then run this again"
+  elif ! W="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n cicd-ci get secret cicd-webhook -o jsonpath='{.data.token}')" || [ -z "$W" ] \
+       || ! W="$(printf '%s' "$W" | openssl base64 -d -A)" || [ -z "$W" ]; then
+    echo "FAILED: no token read from the Secret cicd-webhook (see the error above, if any); the webhook is as it was"
   else
     CFG="$(mktemp)"
     P="$(printf '%s' "$GITEA_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
@@ -2279,12 +2295,12 @@ EOF
     for ID in $(vks_api "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks" | jq -r --arg u "$HOOK" '.[]? | select(.config.url == $u) | .id'); do
       vks_api -o /dev/null -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks/$ID" && echo "replaced webhook $ID"
     done
-    kubectl --kubeconfig "$VKS_KUBECONFIG" -n cicd-ci get secret cicd-webhook -o jsonpath='{.data.token}' | openssl base64 -d -A \
-      | jq -R --arg u "$HOOK" '{type: "gitea", active: true, events: ["push"], branch_filter: "main",
+    printf '%s' "$W" | jq -R --arg u "$HOOK" '{type: "gitea", active: true, events: ["push"], branch_filter: "main",
                                config: {url: $u, content_type: "json", secret: .}}' \
       | vks_api -o /dev/null -w 'webhook: %{http_code}\n' -X POST --data-binary @- "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks"
     rm -f "$CFG"
   fi
+  W=""
   kubectl --kubeconfig "$VKS_KUBECONFIG" -n cicd-ci wait --for=condition=Ready eventlistener/cicd-demo --timeout=5m
 fi
 ```
@@ -2403,8 +2419,14 @@ if ($LASTEXITCODE -ne 0) {
     kubectl --kubeconfig $VKS_KUBECONFIG create -f -
   Remove-Variable B
 }
+$global:LASTEXITCODE = $null
+$WB = kubectl --kubeconfig $VKS_KUBECONFIG -n cicd-ci get secret cicd-webhook -o jsonpath='{.data.token}'
+$W = $null
+if ($LASTEXITCODE -eq 0 -and $WB) { try { $W = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String("$WB")) } catch { "$_" } }
 if (-not $GITEA_PASSWORD) {
   "FAILED: no Gitea password in this terminal; type it (step 4), then run this again"
+} elseif (-not $W) {
+  "FAILED: no token read from the Secret cicd-webhook (see the error above, if any); the webhook is as it was"
 } else {
   $P = [Net.NetworkCredential]::new('', $GITEA_PASSWORD).Password.Replace('\', '\\').Replace('"', '\"')
   $CFG = [IO.Path]::GetTempFileName(); $BODY = [IO.Path]::GetTempFileName()
@@ -2416,7 +2438,6 @@ if (-not $GITEA_PASSWORD) {
       curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -X DELETE "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks/$ID"
       "replaced webhook $ID"
     }
-    $W = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String((kubectl --kubeconfig $VKS_KUBECONFIG -n cicd-ci get secret cicd-webhook -o jsonpath='{.data.token}')))
     Set-Content -Encoding ascii -Path $BODY -Value ('{"type":"gitea","active":true,"events":["push"],"branch_filter":"main","config":{"url":"' + $HOOK + '","content_type":"json","secret":"' + $W + '"}}')
     Remove-Variable W
     "webhook: $(curl.exe -q --noproxy '*' -sS --connect-timeout 20 --max-time 30 -K $CFG -o NUL -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data-binary "@$BODY" "$GITEA_URL/api/v1/repos/gitea-admin/app/hooks")"
@@ -2424,6 +2445,7 @@ if (-not $GITEA_PASSWORD) {
     Remove-Item -Force $CFG, $BODY
   }
 }
+$W = $null; $WB = $null
 kubectl --kubeconfig $VKS_KUBECONFIG -n cicd-ci wait --for=condition=Ready eventlistener/cicd-demo --timeout=5m
 ```
 
@@ -2439,6 +2461,9 @@ run), `webhook: 201` (after `replaced webhook <n>` on a second run) and
   egress policy`: your Gitea predates GITEA.md's webhook setting; run GITEA.md step 4 again (it
   reads the cluster's Service range).
 - `FAILED: no Gitea password …`: type it with step 4's first block, then run this again.
+- `FAILED: no token read from the Secret cicd-webhook`: the error above says why; with no error
+  above, the Secret has no `token`: delete it (`kubectl --kubeconfig <the VKS kubeconfig> -n cicd-ci
+  delete secret cicd-webhook`) and run this again, which makes a new one.
 - `Failed to connect to localhost port 3300`: the port-forward stopped (its terminal says `lost
   connection to pod`; it can drop while idle). Start GITEA.md step 6 again, then run this again.
 
