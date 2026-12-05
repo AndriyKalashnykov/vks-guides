@@ -1262,23 +1262,31 @@ Remove-Variable -ErrorAction SilentlyContinue NEXUS_ADMIN_PASSWORD
 - `FAILED: Nexus refused PUT security/users/admin/change-password (HTTP 400): <reason>`: Nexus
   refused the password for the reason shown; type another one and run both blocks again.
 - `The requested URL returned error: 429` or `FAILED: Nexus refused … (HTTP 429)`: Nexus blocks
-  logins for a short while after wrong passwords; wait a minute, then run the block again with the
-  right password.
+  logins for a short while after wrong passwords; wait a minute, then type the right password with the
+  line above and run both blocks again.
 - Another `FAILED: Nexus refused …`: the reason after the colon is Nexus's (`(withheld: …)` when it
   quotes a password); fix it and run both blocks again.
 - `FAILED: Nexus did not answer …`: the `curl:` line above it says why; run both blocks again once
   Nexus answers (step 6).
 - `MISSING: …nexus-ca.pem`, `SSL certificate problem` or `curl: (60)`: run step 7, then both blocks
   again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Nexus through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
-  host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks again, then
-  `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
-  login or its own CA: run it from a machine that reaches Nexus directly. On Windows with an IP address in
-  `NEXUS_REGISTRY`, a proxy cannot carry the calls, which then use a name only this machine resolves: run it
-  from a machine that reaches Nexus directly.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` and
+  `export NO_PROXY=<vks-api-host> no_proxy=<vks-api-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'; $env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
+  host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks there (the password line
+  first), then close that terminal. A proxy set in this terminal that your `.curlrc` alone exempted Nexus
+  from: run
+  `export NO_PROXY="<nexus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<nexus-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<nexus-host>,$env:NO_PROXY"`), where `<nexus-host>` is the address you set in
+  `NEXUS_REGISTRY` at the top of the second block, and run both blocks again. A proxy that needs a login or
+  its own CA: run it from a machine that reaches Nexus directly. On Windows with an IP address in
+  `NEXUS_REGISTRY`, the block reaches Nexus as `nexus.nexus.svc`, a name only this machine resolves: through
+  an HTTP proxy, run it from a machine that reaches Nexus directly; through a SOCKS5 proxy, use
+  `socks5://<proxy>:<port>` (not `socks5h://`) in place of `http://<proxy>:<port>`; and use `nexus.nexus.svc`
+  in place of `<nexus-host>`.
 
 ## 9. Create the Docker repository, a push user and a pull user
 
@@ -1472,7 +1480,7 @@ with `read` and `browse`.
 - `The requested URL returned error: 401` or `FAILED: Nexus refused … (HTTP 401)`: the `admin`
   password is wrong (step 8).
 - `The requested URL returned error: 429` or `FAILED: Nexus refused … (HTTP 429)`: Nexus blocks
-  logins for a short while after wrong passwords; wait a minute, then run the block again.
+  logins for a short while after wrong passwords; wait a minute, then run both blocks again.
 - `FAILED: Nexus refused POST repositories/docker/hosted (HTTP 400): <reason>`: `NEXUS_REPO` holds
   characters other than letters, digits, `-`, `_` and `.`, or another reason Nexus names.
 - Another `FAILED: Nexus refused …` (at a role or a user): the reason after the colon is Nexus's
@@ -1482,14 +1490,21 @@ with `read` and `browse`.
 - `MISSING: …nexus-ca.pem`, `SSL certificate problem` or `curl: (60)`: run step 7, then both blocks
   again.
 - `repository:` with `pathEnabled` `null`: the repository was made without path-based routing (for
-  example in the web page). Delete it in **Settings** → **Repositories** and run this block again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Nexus through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks again, then `unset HTTPS_PROXY` (Windows:
-  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
-  Nexus directly. On Windows with an IP address in `NEXUS_REGISTRY`, a proxy cannot carry the calls, which
-  then use a name only this machine resolves: run it from a machine that reaches Nexus directly.
+  example in the web page). Delete it in **Settings** → **Repositories** and run both blocks again.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks there (the password line first), then close
+  that terminal. A proxy set in this terminal that your `.curlrc` alone exempted Nexus from: run
+  `export NO_PROXY="<nexus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<nexus-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<nexus-host>,$env:NO_PROXY"`), where `<nexus-host>` is the address you set in
+  `NEXUS_REGISTRY` at the top of the second block, and run both blocks again. A proxy that needs a login or
+  its own CA: run it from a machine that reaches Nexus directly. On Windows with an IP address in
+  `NEXUS_REGISTRY`, the block reaches Nexus as `nexus.nexus.svc`, a name only this machine resolves: through
+  an HTTP proxy, run it from a machine that reaches Nexus directly; through a SOCKS5 proxy, use
+  `socks5://<proxy>:<port>` (not `socks5h://`) in place of `http://<proxy>:<port>`; and use `nexus.nexus.svc`
+  in place of `<nexus-host>`.
 
 ## 10. Trust Nexus and push an image
 
@@ -2054,9 +2069,9 @@ this block with `-n default` changed.
   again.
 - `FAILED: the test pod was not made`: the cluster refused the pod; the error above says why.
 - `NO ANSWER: …`: the node did not try to pull in 2 minutes; check that the cluster's nodes are
-  `Ready`, then run this block again.
+  `Ready`, then run both blocks again.
 - `IMAGE: …`: push `busybox:1.37.0` to `NEXUS_REPO` (step 10).
-- `OTHER: the test pod failed and the cluster gave no reason`: run this block again; if it says the
+- `OTHER: the test pod failed and the cluster gave no reason`: run both blocks again; if it says the
   same, check that the nodes are `Ready` and have free memory and disk.
 - `CA: …`: the nodes are still being updated (wait until CLUSTER.md step 10's check says `True`
   twice, above), or the cluster does not point at the Secret (above).
@@ -2065,7 +2080,7 @@ this block with `-n default` changed.
 - `LOGIN: …`: the pull user's name or password is wrong, or the Secret's key is not exactly
   `NEXUS_REGISTRY`.
 - `OTHER: …` on Nexus's own cluster while its nodes are updated: Nexus is moving to the new worker;
-  wait until CLUSTER.md step 10's check says `True` and run this block again.
+  wait until CLUSTER.md step 10's check says `True` and run both blocks again.
 - `OTHER: …` with `i/o timeout` or `connection refused` at other times: the nodes cannot reach
   Nexus's address on port 443: a network or firewall matter.
 

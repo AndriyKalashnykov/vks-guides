@@ -514,15 +514,23 @@ kept` (`token …: saved` on another machine, which has no token files yet; Gite
 - `deployments.apps "gitea" not found`: `VKS_CLUSTER` is not Gitea's cluster (both ways of GITEA.md
   step 4 run Gitea as the deployment `gitea` in the namespace `gitea`).
 - `FAILED: Gitea made no token for …`: the line above it says why; run the block again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Gitea through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<vks-api-host>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
-  host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks again, then
-  `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
-  login or its own CA: run it from a machine that reaches Gitea directly. On Windows with an IP address in
-  `GITEA_ADDRESS`, a proxy cannot carry the calls, which then use a name only this machine resolves: run it
-  from a machine that reaches Gitea directly.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` and
+  `export NO_PROXY=<vks-api-host> no_proxy=<vks-api-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'; $env:NO_PROXY='<vks-api-host>'`), where `<vks-api-host>` is the
+  host in the `server:` line of your VKS cluster's kubeconfig file, run both blocks there (the password line
+  first), then close that terminal. A proxy set in this terminal that your `.curlrc` alone exempted Gitea
+  from: run
+  `export NO_PROXY="<gitea-host>,${NO_PROXY:-$no_proxy}" no_proxy="<gitea-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<gitea-host>,$env:NO_PROXY"`), where `<gitea-host>` is the address you set in
+  `GITEA_ADDRESS` at the top of the second block, and run this block again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches Gitea directly. On Windows with an IP address in `GITEA_ADDRESS`,
+  the block reaches Gitea as `gitea-https.gitea.svc`, a name only this machine resolves: through an HTTP
+  proxy, run it from a machine that reaches Gitea directly; through a SOCKS5 proxy, use
+  `socks5://<proxy>:<port>` (not `socks5h://`) in place of `http://<proxy>:<port>`; and use
+  `gitea-https.gitea.svc` in place of `<gitea-host>`.
 
 ## 4. Prepare the app cluster
 
@@ -884,7 +892,7 @@ elif ! TD="$(umask 077 && mktemp -d)"; then
 elif ! B="$(vks_k get secret argocd-initial-admin-secret -o jsonpath='{.data.password}')" || [ -z "$B" ]; then
   echo "FAILED: cannot read ArgoCD's first admin password (a kubectl error above, if any, says why); $CD_DIR/argocd-project.token is as it was"
 else
-  vks_argocd_api() { curl -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
+  vks_argocd_api() { command curl -q -sS --resolve "argocd-server:443:$IP" --cacert "$CD_DIR/argocd-server.pem" --connect-timeout 20 --max-time 60 -H 'Content-Type: application/json' "$@"; }
   vks_argocd_auth() { printf 'header = "Authorization: Bearer %s"\n' "$1"; }
   vks_code() { LC_ALL=C sed -n 's|^HTTP/[^ ]* \([0-9][0-9][0-9]\).*|\1|p' "$TD/h" 2>/dev/null | tail -n 1; rm -f "$TD/h"; }
   vks_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
@@ -984,18 +992,18 @@ if (-not $PRIVATE) {
     if ($LASTEXITCODE -ne 0 -or -not $B) { throw "cannot read ArgoCD's first admin password (a kubectl error above, if any, says why)" }
     $P = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$B"))
     [IO.File]::WriteAllText("$CD_DIR\login.json", (@{ username = 'admin'; password = $P } | ConvertTo-Json -Compress))
-    $S = curl.exe @AC -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String
+    $S = curl.exe -q @AC -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\login.json" https://argocd-server/api/v1/session | Out-String
     $C = vks_code
     $AT = "$((vks_json $S).token)"
     if (-not $AT) { throw "ArgoCD did not sign admin in: $(vks_why $C $S $P)" }
     [IO.File]::WriteAllText("$CD_DIR\admin.cfg", "header = `"Authorization: Bearer $AT`"`n")
     [IO.File]::WriteAllText("$CD_DIR\body.json", (@{ id = "octopus-gateway-$(Get-Date -Format yyyyMMddHHmmss)"; expiresIn = 7776000 } | ConvertTo-Json -Compress))
-    $M = curl.exe @AC -K "$CD_DIR\admin.cfg" -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\body.json" https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token | Out-String
+    $M = curl.exe -q @AC -K "$CD_DIR\admin.cfg" -D "$CD_DIR\answer.h" --suppress-connect-headers --data-binary "@$CD_DIR\body.json" https://argocd-server/api/v1/projects/test-web-apps/roles/octopus/token | Out-String
     $C = vks_code
     $MT = "$((vks_json $M).token)"
     if ($MT) { [IO.File]::WriteAllText($NEW, $MT) } else { "FAILED: ArgoCD made no token: $(vks_why $C $M); $CD_DIR\argocd-project.token is as it was" }
     $global:LASTEXITCODE = $null
-    curl.exe @AC -f -K "$CD_DIR\admin.cfg" -X DELETE -o NUL https://argocd-server/api/v1/session
+    curl.exe -q @AC -f -K "$CD_DIR\admin.cfg" -X DELETE -o NUL https://argocd-server/api/v1/session
     if ($LASTEXITCODE -ne 0) { "NOTE: ArgoCD sign-out failed (the session ends by itself)" }
   } catch {
     Remove-Item -Force -ErrorAction SilentlyContinue $NEW
@@ -1009,7 +1017,7 @@ if (-not $PRIVATE) {
   $N = $null
   if ($PT) {
     $global:LASTEXITCODE = $null
-    $L = curl.exe @AC -f -K "$CD_DIR\project.cfg" https://argocd-server/api/v1/applications | Out-String
+    $L = curl.exe -q @AC -f -K "$CD_DIR\project.cfg" https://argocd-server/api/v1/applications | Out-String
     if ($LASTEXITCODE -eq 0) { try { $J = $L | ConvertFrom-Json -ErrorAction Stop; $N = if ($J.items) { @($J.items).Count } else { 0 } } catch { } }
   }
   if ($null -ne $N) {
@@ -1066,6 +1074,19 @@ prints the same; the earlier token keeps working until it ends (step 12 removes 
      password in the Secret `argocd-initial-admin-secret`, which still holds the old one, and stop with
      `FAILED: ArgoCD did not sign admin in`. The next rotation (step 12) needs the current password
      there.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reaches ArgoCD as `argocd-server`, a name only this machine resolves, and
+  reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines are ignored. Through an HTTP
+  proxy: run it from a machine that reaches ArgoCD directly. Through a SOCKS5 proxy: in a new terminal, run
+  `export HTTPS_PROXY=socks5://<proxy>:<port> https_proxy=socks5://<proxy>:<port>` and
+  `export NO_PROXY=<supervisor-host> no_proxy=<supervisor-host>` (Windows:
+  `$env:HTTPS_PROXY='socks5://<proxy>:<port>'; $env:NO_PROXY='<supervisor-host>'`), where `<supervisor-host>`
+  is the host in the `server:` line of your Supervisor's kubeconfig file, run this block there, then close
+  that terminal; `socks5h://` does not work. With a proxy set in this terminal while this machine reaches
+  ArgoCD directly: run
+  `export NO_PROXY="argocd-server,${NO_PROXY:-$no_proxy}" no_proxy="argocd-server,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="argocd-server,$env:NO_PROXY"`), with the name, not ArgoCD's address, and run this
+  block again.
 
 ## 7. Connect Octopus to ArgoCD (the gateway)
 
@@ -1333,7 +1354,8 @@ lines and the same log lines.
   field value for "Authorization"`: the API key was typed with a space or a line break; type it again.
   `unauthorized`: the API key is wrong or was deleted; make a new one (1.) and type it again.
   `An ArgoCDGateway with this name already exists`: an earlier install registered it; delete the
-  instance in Octopus (**Infrastructure** → **Argo CD Instances**), then run the block again.
+  instance in Octopus (**Infrastructure** → **Argo CD Instances**), then type the API key (2.) and run
+  the block again.
 - `FAILED: no ca.crt in the Secret octopus-ca`: an error from kubectl above says why (often the cluster's
   kubeconfig ended, or OCTOPUS.md step 5 was not done); run the block again after that, and type the
   API key (2.) first.
@@ -1557,10 +1579,15 @@ release's page.
 - Windows: `FAILED: The underlying connection was closed: Could not establish trust relationship for the
   SSL/TLS secure channel.`: this Windows user does not trust Octopus's CA; do [OCTOPUS.md step
   9](OCTOPUS.md#9-sign-in) on this machine (it adds `octopus-ca.pem` to your user's trusted CAs).
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Octopus through a proxy set only in your `.curlrc`:
-  this block reads neither that file nor the proxy's CA, login or noproxy list kept there. In this terminal
-  run `export HTTPS_PROXY=http://<proxy>:<port>`, run this again, then `unset HTTPS_PROXY`. A proxy that needs
-  a login or its own CA: run it from a machine that reaches Octopus directly.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc`, so its `proxy` and `noproxy` lines are ignored. A proxy
+  set only there: in a new terminal, type the Octopus API key (step 7, 2.; a new one from 1. if you no longer
+  have it), run `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>`, run this block
+  there, then close that terminal. A proxy set in this terminal that your `.curlrc` alone exempted Octopus
+  from: run
+  `export NO_PROXY="<octopus-host>,${NO_PROXY:-$no_proxy}" no_proxy="<octopus-host>,${no_proxy:-$NO_PROXY}"`,
+  where `<octopus-host>` is the address you set in `OCTOPUS_ADDRESS` at the top of this block, and run this
+  block again. A proxy that needs a login or its own CA: run it from a machine that reaches Octopus directly.
 
 ## 10. Roll prod back
 
@@ -1906,13 +1933,20 @@ Remove-Variable -ErrorAction SilentlyContinue GITEA_PASSWORD
 **If not:**
 - `FAILED: … could not be made private` (Windows): the error from icacls above it says
   why; type the password again before you run this again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Gitea through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks again, then `unset HTTPS_PROXY` (Windows:
-  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
-  Gitea directly. On Windows with an IP address in `GITEA_ADDRESS`, a proxy cannot carry the calls, which then
-  use a name only this machine resolves: run it from a machine that reaches Gitea directly.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run both blocks there (the password line first), then close
+  that terminal. A proxy set in this terminal that your `.curlrc` alone exempted Gitea from: run
+  `export NO_PROXY="<gitea-host>,${NO_PROXY:-$no_proxy}" no_proxy="<gitea-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<gitea-host>,$env:NO_PROXY"`), where `<gitea-host>` is the address you set in
+  `GITEA_ADDRESS` at the top of the second block, and run both blocks again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches Gitea directly. On Windows with an IP address in `GITEA_ADDRESS`,
+  the block reaches Gitea as `gitea-https.gitea.svc`, a name only this machine resolves: through an HTTP
+  proxy, run it from a machine that reaches Gitea directly; through a SOCKS5 proxy, use
+  `socks5://<proxy>:<port>` (not `socks5h://`) in place of `http://<proxy>:<port>`; and use
+  `gitea-https.gitea.svc` in place of `<gitea-host>`.
 
 Run this for each build, after you changed the app in Gitea and raised the number in `VERSION` (a
 version can be pushed to Nexus only once). It runs the Task once (a TaskRun) on the repository `app`,
@@ -2227,9 +2261,19 @@ old token …` line per older token (`old tokens: none` when there was none).
   `ARGOCD_NAMESPACE` is not the right one, or the Supervisor login ended); fix it and run this again.
 - `FAILED: cannot read the id of the token in …`: the token file is not one step 6 saved; run step 6
   again, then this block.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach ArgoCD only through a proxy: this block reaches
-  ArgoCD by a name only this machine resolves, which a proxy cannot carry; run it from a machine that reaches
-  ArgoCD directly.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reaches ArgoCD as `argocd-server`, a name only this machine resolves, and
+  reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines are ignored. Through an HTTP
+  proxy: run it from a machine that reaches ArgoCD directly. Through a SOCKS5 proxy: in a new terminal, run
+  `export HTTPS_PROXY=socks5://<proxy>:<port> https_proxy=socks5://<proxy>:<port>` and
+  `export NO_PROXY=<vks-api-host>,<supervisor-host> no_proxy=<vks-api-host>,<supervisor-host>` (Windows:
+  `$env:HTTPS_PROXY='socks5://<proxy>:<port>'; $env:NO_PROXY='<vks-api-host>,<supervisor-host>'`), where
+  `<vks-api-host>` and `<supervisor-host>` are the hosts in the `server:` lines of your VKS cluster's and your
+  Supervisor's kubeconfig files, run this block there, then close that terminal; `socks5h://` does not work.
+  With a proxy set in this terminal while this machine reaches ArgoCD directly: run
+  `export NO_PROXY="argocd-server,${NO_PROXY:-$no_proxy}" no_proxy="argocd-server,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="argocd-server,$env:NO_PROXY"`), with the name, not ArgoCD's address, and run this
+  block again.
 
 To change the Gitea token of `octopus` (it does not end): delete
 `~/.config/vks-guides/cd-octopus/gitea-octopus.token`, run step 3 again (it makes a new one), put it into

@@ -1423,13 +1423,17 @@ on macOS), `Harbor at https://<your Harbor name> with this CA: http=200`, then `
 - `http=000`: the name does not resolve or answer (step 7, *Check the DNS record*), or Harbor
   answered with a certificate this CA did not sign: the name leads to another server. The `curl`
   error is not shown; nothing was kept.
-- `http=000`, and you reach Harbor through a proxy set only in your `.curlrc` (Windows: also `_curlrc`): this
-  block reads neither that file nor the proxy's CA, login or noproxy list kept there. In this terminal run
-  `export HTTPS_PROXY=http://<proxy>:<port> NO_PROXY=<supervisor-host>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`; `$env:NO_PROXY='<supervisor-host>'`), where `<supervisor-host>`
-  is the host in the `server:` line of your Supervisor's kubeconfig file, run this again, then
-  `unset HTTPS_PROXY NO_PROXY` (Windows: `Remove-Item Env:HTTPS_PROXY, Env:NO_PROXY`). A proxy that needs a
-  login or its own CA: run it from a machine that reaches Harbor directly.
+- `http=000`, and a proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy`
+  and `noproxy` lines are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` and
+  `export NO_PROXY=<supervisor-host> no_proxy=<supervisor-host>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'; $env:NO_PROXY='<supervisor-host>'`), where `<supervisor-host>` is
+  the host in the `server:` line of your Supervisor's kubeconfig file, run this block there, then close that
+  terminal. A proxy set in this terminal that your `.curlrc` alone exempted Harbor from: run
+  `export NO_PROXY="<harbor-host>,${NO_PROXY:-$no_proxy}" no_proxy="<harbor-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<harbor-host>,$env:NO_PROXY"`), where `<harbor-host>` is Harbor's DNS name (the
+  `hostname:` line in `harbor-data-values.yml`), and run this block again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches Harbor directly.
 
 ### Log in as admin
 
@@ -1515,12 +1519,16 @@ if (-not $HARBOR_FQDN -or -not (Test-Path "$HARBOR_DIR\harbor-ca.crt") -or -not 
 - Any other `curl:` certificate error: run step 7's *Check the DNS record* first; a name that
   leads to another server can also give this (PowerShell: `UNTRUSTED_ROOT`). If DNS is right,
   `harbor-ca.crt` is not this Harbor's; run *Save the CA* again.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run this again, then `unset HTTPS_PROXY` (Windows:
-  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
-  Harbor directly.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run this block there, then close that terminal. A proxy set in
+  this terminal that your `.curlrc` alone exempted Harbor from: run
+  `export NO_PROXY="<harbor-host>,${NO_PROXY:-$no_proxy}" no_proxy="<harbor-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<harbor-host>,$env:NO_PROXY"`), where `<harbor-host>` is Harbor's DNS name (the
+  `hostname:` line in `harbor-data-values.yml`), and run this block again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches Harbor directly.
 
 ### Log in with a browser (optional)
 
@@ -1669,12 +1677,16 @@ as it is), then `project my-project, public: false` (`true` for a public project
 **If not:**
 - `http=401`: see *Log in as admin*. `http=400`: Harbor refused the name; use lower-case
   letters and digits. `FAILED: no answer from Harbor`: curl's error above it says why; see *Log in as admin*.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run this again, then `unset HTTPS_PROXY` (Windows:
-  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
-  Harbor directly.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run this block there, then close that terminal. A proxy set in
+  this terminal that your `.curlrc` alone exempted Harbor from: run
+  `export NO_PROXY="<harbor-host>,${NO_PROXY:-$no_proxy}" no_proxy="<harbor-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<harbor-host>,$env:NO_PROXY"`), where `<harbor-host>` is Harbor's DNS name (the
+  `hostname:` line in `harbor-data-values.yml`), and run this block again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches Harbor directly.
 
 **In Harbor's web page** the same is **Projects** → **NEW PROJECT**, with **Public** ticked or not
 under **Access Level**, then **OK**.
@@ -1770,12 +1782,16 @@ once: keep both where you keep passwords. The `$` is part of the name.
 - `ERROR UNAUTHORIZED`: see *Log in as admin*.
 - `FAILED: no answer from Harbor`: curl's error above it says why; check the address and
   that this machine reaches Harbor on port 443.
-- `curl: (6)`, `curl: (7)` or `curl: (28)`, and you reach Harbor through a proxy set only in your `.curlrc`
-  (Windows: also `_curlrc`): this block reads neither that file nor the proxy's CA, login or noproxy list kept
-  there. In this terminal run `export HTTPS_PROXY=http://<proxy>:<port>` (Windows:
-  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run this again, then `unset HTTPS_PROXY` (Windows:
-  `Remove-Item Env:HTTPS_PROXY`). A proxy that needs a login or its own CA: run it from a machine that reaches
-  Harbor directly.
+- a `curl:` line that names a proxy, CONNECT or SOCKS, or `curl: (6)`, `curl: (7)` or `curl: (28)`, and a
+  proxy is in the way: this block reads no `.curlrc` (Windows: `_curlrc`), so its `proxy` and `noproxy` lines
+  are ignored. A proxy set only there: in a new terminal, run
+  `export HTTPS_PROXY=http://<proxy>:<port> https_proxy=http://<proxy>:<port>` (Windows:
+  `$env:HTTPS_PROXY='http://<proxy>:<port>'`), run this block there, then close that terminal. A proxy set in
+  this terminal that your `.curlrc` alone exempted Harbor from: run
+  `export NO_PROXY="<harbor-host>,${NO_PROXY:-$no_proxy}" no_proxy="<harbor-host>,${no_proxy:-$NO_PROXY}"`
+  (Windows: `$env:NO_PROXY="<harbor-host>,$env:NO_PROXY"`), where `<harbor-host>` is Harbor's DNS name (the
+  `hostname:` line in `harbor-data-values.yml`), and run this block again. A proxy that needs a login or its
+  own CA: run it from a machine that reaches Harbor directly.
 
 **In Harbor's web page** the same is a robot account that you then give permissions on your
 project: **Administration** → **Robot Accounts** → **NEW ROBOT ACCOUNT**.
