@@ -3048,7 +3048,7 @@ Remove-Variable J, A -ErrorAction SilentlyContinue
 
 </details>
 
-<!-- MEASURED 2026-12-08 end-user run, user acme-e2e (Can edit on the namespace): the pod delete was allowed; first run ok, second run the ok: line alone. Its parts MEASURED 2026-12-07/08 (lab evidence 2026-12-07-owner-argocd-acme, run10 to run14): the merge patch spec.server.tlsCert: null left server: {} and phase Failed; spec.server: null (tlsCert alone) and the JSON patch remove (with replicas) went Ready; argocd-server-tls deleted; the old pod served the old certificate 10+ minutes; a pod delete brought issuer O=Argo CD within 20 s -->
+<!-- MEASURED 2026-12-08 end-user runs, user acme-e2e (Can edit on the namespace): the pod delete was allowed; first run ok, second run the ok: line alone (part D with the earlier two-way check; part E on this text, ArgoCD's own arm, verify code 18). The other arm and an expired certificate from your CA: emulated only (OpenSSL 3.0.16 and 3.5.5 s_server, a Go copy of ArgoCD's certificate). Its parts MEASURED 2026-12-07/08 (lab evidence 2026-12-07-owner-argocd-acme, run10 to run14): the merge patch spec.server.tlsCert: null left server: {} and phase Failed; spec.server: null (tlsCert alone) and the JSON patch remove (with replicas) went Ready; argocd-server-tls deleted; the old pod served the old certificate 10+ minutes; a pod delete brought issuer O=Argo CD within 20 s -->
 **Expect:** `argocd.argocd-service.vsphere.vmware.com/<instance> patched`, then after one to a few minutes
 `pod "argocd-server-…" deleted` (newer kubectl: `… deleted from <namespace> namespace`), then within a minute
 `ok: ArgoCD at https://<address> serves its own certificate, issuer=O=Argo CD`, then
@@ -3071,7 +3071,9 @@ ArgoCD's page again: ArgoCD's own certificate is self-signed.
 - `FAILED: the argocd-server pod was not deleted`: read the error above it, then run the block again.
 - `FAILED: ArgoCD at … shows no certificate`: the new pod does not answer yet, or your machine cannot reach
   ArgoCD's address on port 443 (Prerequisites table).
-- `FAILED: ArgoCD at … serves a certificate that neither your root CA nor ArgoCD made`: nothing was deleted.
+- `FAILED: ArgoCD at … serves a certificate that neither your root CA nor ArgoCD made`: step 12's Certificate
+  and Secrets were kept. Right after `patched`: something other than ArgoCD answers at that address: `kubectl
+  --kubeconfig <Supervisor kubeconfig> -n <namespace> describe argocd <instance>` shows why. On a later run:
   `ROOT_CA_FILE` is not the root of your ACME CA: set it as in 12.1, then run the block again.
 - A run that printed `patched` and then `NOT YET` or `FAILED`: the next run finds no copy in the instance
   and leaves it. Delete it yourself once a run has printed `ok:`: `kubectl --kubeconfig <Supervisor

@@ -566,7 +566,7 @@ fi
 
 </details>
 
-<!-- MEASURED 2026-12-08 end-user run: kept x2, ok x1, zone file kept bind:bind 644 -->
+<!-- MEASURED 2026-12-08 end-user run: kept x2, ok x1, zone file kept bind:bind 644; rndc freeze on a frozen zone: "already frozen", rc 1 (bind 9.20.24) -->
 **Expect:** `zone k8s.example.com/IN: loaded serial …`, `OK`, `ok: argocd.k8s.example.com. is 192.0.2.30, serial …` and `rndc thaw`'s
 line about the reload and thaw. Then `dig +short @192.0.2.10 argocd.k8s.example.com A` prints
 `192.0.2.30`. Run again: `kept: …`. Then run [step 7](#7-check-the-zone-and-the-keys).
