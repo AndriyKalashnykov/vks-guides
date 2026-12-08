@@ -652,7 +652,7 @@ fi
 
 **If not:**
 - `FAILED: … must hold intermediate.crt`: correct `FROM_DIR`.
-- `FAILED: the certificates were not copied`: `CA_SERVER` or `TO_DIR` is wrong, or port 22 is closed. After a
+- `FAILED: the certificates were not copied` or `FAILED: the certificate was not copied`: `CA_SERVER` or `TO_DIR` is wrong, or port 22 is closed. After a
   `Bad SSH2 cipher spec` (Photon OS 5): run [Photon OS 5](PREREQS.md#photon-os-5)'s line again.
 
 ### Put the signed certificate in root's folder

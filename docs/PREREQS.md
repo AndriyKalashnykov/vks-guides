@@ -78,10 +78,10 @@ Run this once on Photon OS 5. This refreshes the package list and installs the t
 use (`libarchive` in place of `unzip`, see below), plus basic tools Photon OS lacks by default
 (`coreutils`, `findutils`, `gawk`, `diffutils`, `sed`, `grep`). Afterwards the other guides' blocks
 find them. The line can update the SSH server (keep `openssh openssh-socket` in it); its end
-restarts it, so new SSH logins work. Keep this session open until a new one logs in. Photon OS 5's
-own `/etc/ssh/ssh_config` lists `arcfour` ciphers that its SSH client refuses, so every `ssh` from
-this machine stops with `Bad SSH2 cipher spec`: the line then removes them from that file and
-checks it.
+restarts it, so new SSH logins work. Keep this session open until a new one logs in. On some Photon OS 5
+images `/etc/ssh/ssh_config` lists `arcfour` ciphers that the updated SSH client refuses, so every
+`ssh` from this machine stops with `Bad SSH2 cipher spec`: the line then removes them from that file
+and checks it.
 
 ```sh
 sudo tdnf clean all && sudo tdnf makecache && sudo tdnf install -y ca-certificates curl tar libarchive jq openssl coreutils findutils gawk diffutils sed grep openssh openssh-socket && sudo /usr/sbin/sshd -t && sudo systemctl try-restart sshd.service && sudo sed -i '/^Ciphers /{s/arcfour[0-9]*,//g;s/,arcfour[0-9]*$//}' /etc/ssh/ssh_config && ssh -G localhost >/dev/null && echo "ssh client ok"
@@ -92,8 +92,9 @@ an `ssh` from a new terminal logs in. Then run [Check](#check).
 
 **If not:**
 - A `not found` line for `sudo`: run it as `root`, without `sudo`.
-- `… line …: Bad SSH2 cipher spec '…'`: in the file that line names, remove the ciphers that
-  `ssh -Q cipher` does not list (with `sudo` for a file under `/etc/ssh`), then run the line again.
+- `… line …: Bad SSH2 cipher spec '…'`, or another error that names an ssh config file: in the file
+  that line names, fix or remove that line (with `sudo` for a file under `/etc/ssh`); for ciphers, remove
+  the ones that `ssh -Q cipher` does not list, or the whole line when none is left. Then run the line again.
 - A new `ssh` gets `kex_exchange_identification: … Connection reset by peer`: in the open session,
   run `sudo /usr/sbin/sshd -t && sudo systemctl try-restart sshd.service`. If `sshd -t` prints an
   error, fix that line in `/etc/ssh/sshd_config` first. Do not close the session.
