@@ -72,7 +72,7 @@ Group page: [GitOps and CI/CD](GITOPS-CICD.md).
 | guide | Ubuntu (bash) | AlmaLinux 10 (bash) | Photon OS 5 (bash) | Arch Linux (bash) | Windows Server 2025 (PowerShell 5.1) | WSL 2 Ubuntu on Windows Server 2025 (bash, as root) |
 |---|---|---|---|---|---|---|
 | [ArgoCD](ARGOCD.md) | part | — | — | — | — | — |
-| [Trusted certificates for ArgoCD from your own ACME CA, end to end](ACME-ARGOCD.md) | part | — | — | — | — | — |
+| [Trusted certificates for ArgoCD from your own ACME CA, end to end](ACME-ARGOCD.md) | ✅ | — | — | — | — | — |
 | [Run Nexus](NEXUS.md) | part | part | part | part | part | part |
 | [Run Gitea](GITEA.md) | part | part | part | part | — | — |
 | [Run Tekton](TEKTON.md) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -82,6 +82,9 @@ Group page: [GitOps and CI/CD](GITOPS-CICD.md).
 | [Run Octopus Deploy](OCTOPUS.md) | part | part | part | part | part | part |
 | [Promote releases with Octopus and ArgoCD](CD-OCTOPUS.md) | part | part | part | part | part | part |
 
+ACME-ARGOCD has no blocks of its own: its cell is ✅ where ACME-CA, ACME-DNS and ARGOCD.md step 12 ran
+with all their blocks.
+
 ## Operations and observability
 
 Group page: [Operations and observability](OPERATE.md).
@@ -90,14 +93,17 @@ Group page: [Operations and observability](OPERATE.md).
 |---|---|---|---|---|---|---|
 | [Sign certificates with the CA Cluster Issuer service](CA-CLUSTERISSUER.md) | part | part | part | — | n/a | part |
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | part | — | part | — | n/a | part |
-| [Run a small ACME CA](ACME-CA.md) | part | — | — | — | — | — |
-| [Run a DNS zone for your ACME CA](ACME-DNS.md) | part | — | — | — | — | — |
-| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | part | — | — | — | — | — |
+| [Run a small ACME CA](ACME-CA.md) | ✅ | — | — | — | — | — |
+| [Run a DNS zone for your ACME CA](ACME-DNS.md) | ✅ | — | — | — | — | — |
+| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | — | — | — | — | — |
 | [Headlamp](HEADLAMP.md) | ✅ | ✅ | ✅ | ✅ | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
 | [Logs and traces in Grafana](OBSERVABILITY.md) | part | part | part | part | — | — |
 
 n/a: CA-CLUSTERISSUER and CA-ISSUER-NAMESPACE have no PowerShell blocks; on Windows their blocks run in WSL (use the WSL column).
+
+ACME-CA and ACME-DNS: the blocks on the CA and DNS server install with apt, and count in the Ubuntu column. In the
+other columns ✅ means the blocks on your own machine and on the root CA owner's machine ran there.
 
 Back to [README](../README.md).
