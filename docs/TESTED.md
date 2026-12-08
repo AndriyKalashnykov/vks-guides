@@ -94,8 +94,8 @@ Group page: [Operations and observability](OPERATE.md).
 | [Sign certificates with the CA Cluster Issuer service](CA-CLUSTERISSUER.md) | part | part | part | — | n/a | part |
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | part | — | part | — | n/a | part |
 | [Run a small ACME CA](ACME-CA.md) | ✅ | — | — | — | — | — |
-| [Run a DNS zone for your ACME CA](ACME-DNS.md) | ✅ | — | — | — | — | — |
-| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | — | — | — | — | — |
+| [Run a DNS zone for your ACME CA](ACME-DNS.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | ✅ | ✅ | — | — | — |
 | [Headlamp](HEADLAMP.md) | ✅ | ✅ | ✅ | ✅ | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
