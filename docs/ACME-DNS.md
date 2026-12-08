@@ -1599,20 +1599,20 @@ elif ! printf '%s\n' "$KEY_NAME" | LC_ALL=C grep -Ex '[a-z0-9]([a-z0-9-]{0,61}[a
 elif ! rm -f "${S:?}" || ! find /etc/sudoers.d -type f -name "acme-key-$KEY_NAME.*" -exec rm -f {} +; then
   echo "FAILED: $S was not deleted: THE KEY MAY STILL BE READ WITHOUT A PASSWORD"
 elif ! IN="$(sed -n '/^include /p' "$BIND_DIR/acme/keys.conf")"; then
-  echo "FAILED: the line for sudo is deleted; keys.conf was not read, so the record of $KEY_NAME stays"
+  echo "FAILED: no line for sudo is left; keys.conf was not read, so the record of $KEY_NAME is not touched"
 elif [ -e "$F" ] || printf '%s\n' "$IN" | grep -F "include \"$F\";" >/dev/null; then
-  echo "ok: the line for sudo is deleted; the key $KEY_NAME is there, so its record stays"
+  echo "ok: no line for sudo is left; the key $KEY_NAME is there, so its record is not touched"
 elif ! rm -f "${W:?}"; then
-  echo "FAILED: the line for sudo is deleted; $W was not deleted"
+  echo "FAILED: no line for sudo is left; $W was not deleted"
 else
-  echo "ok: the line for sudo and the record of $KEY_NAME are deleted"
+  echo "ok: no line for sudo and no record of $KEY_NAME are left"
 fi
 ```
 
 </details>
 
-**Expect:** `ok: the line for sudo is deleted; the key … is there, so its record stays`, or after *Revoke a key*
-`ok: the line for sudo and the record of … are deleted`. Run again: the same.
+**Expect:** `ok: no line for sudo is left; the key … is there, so its record is not touched`, or after *Revoke a key*
+`ok: no line for sudo and no record of … are left`. Run again: the same.
 
 **If not:** `FAILED: … was not deleted` or `… was not read`: read the error above it, then run the block again.
 
