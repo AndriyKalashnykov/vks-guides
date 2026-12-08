@@ -2254,7 +2254,7 @@ Remove-Variable J, S -ErrorAction SilentlyContinue
 - `NotFound` and `FAILED: cannot read the Secret …`, or `FAILED: … holds no certificate yet`:
   `ARGOCD_INSTANCE` or `ARGOCD_NAMESPACE` is not the one of 12.2, or 12.2 has not finished; run its last
   `kubectl` line.
-- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+- `Forbidden`: `ARGOCD_NAMESPACE` is not your vSphere Namespace, or your SSO user has no **Namespaces Edit** role on it.
 - ArgoCD already serves an earlier certificate of this guide (cert-manager renewed it): run 12.5
   instead of this step and 12.4; 12.5 also deletes the earlier copy.
 

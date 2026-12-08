@@ -760,7 +760,12 @@ nodes resolve <Harbor's name> and trust its certificate`.
   the ConfigMap `harbor-ca` with your root CA and prints `configmap/harbor-ca configured`. Until then builds
   cannot push. For a Harbor that step 8 renamed this is not enough: CICD.md step 3 keeps the Secrets
   `harbor-push` and `harbor-pull`, which hold the old name. As its **If not** says for expired robots,
-  delete both robots and both Secrets, run it again, and change the image names in the pipelines (step 1).
+  delete both robots and both Secrets and run it again (CICD.md makes one pair of robots: do this for one
+  cluster and Git server). Then give the build the new name: with Tekton, run [CICD.md step
+  7](CICD.md#with-gitea-and-tekton-2) again; with GitLab, replace the old name with the new one in
+  `.gitlab-ci.yml` of the project `cicd/ci` (three places; CICD.md step 4, run again, keeps that file). Then
+  push a change ([CICD.md step 8](CICD.md#8-change-the-page)): until a build writes the new name into
+  `deploy`, ArgoCD deploys the image by its old name.
 - **Browsers:** [USER-IDP-LOGIN.md step
   2](USER-IDP-LOGIN.md#2-trust-the-cas-once-on-the-machine-whose-browser-you-sign-in-with), with `CA_FILE` set
   to `$HOME/root.crt` (on Windows after WSL: `$HOME\root.crt`). On Linux set both `CA_NAME` and `OLD_NAME`
@@ -1179,13 +1184,13 @@ that does not name it.
 
 | value | example | set by | read by |
 |---|---|---|---|
-| the zone | `k8s.example.com` | ACME-DNS.md steps 2 and 3 (`ZONE`) | ACME-DNS.md steps 4 to 7, ACME-CA.md (`ZONE`), steps 5 and 6 (`DNS_ZONE`) |
+| the zone | `k8s.example.com` | ACME-DNS.md steps 2 and 3 (`ZONE`) | ACME-DNS.md steps 4, 5, 7 and 8, ACME-CA.md steps 1, 2, 4, 6 and 9 (`ZONE`), steps 5 and 6 (`DNS_ZONE`) |
 | the CA's address | `https://ca.k8s.example.com/acme/acme/directory` | ACME-CA.md step 7 | step 5 (`ACME_SERVER`) |
 | the root CA file and its fingerprint | `root.crt` | ACME-CA.md step 2, sent in step 7 | steps 5 and 7 (`ROOT_CA_FILE`, `ROOT_SHA256`), USER-IDP-LOGIN.md step 2 (`CA_FILE`) |
-| the DNS server's address | `192.0.2.10` | ACME-DNS.md steps 2 and 3 (`DNS_IP`) | step 5 (`DNS_SERVER`, with `:53`) |
+| the DNS server's address | `192.0.2.10` | ACME-DNS.md steps 2 and 3 (`DNS_IP`) | ACME-DNS.md steps 4, 5, 7 and 8 (`DNS_IP`) and step 6 (`DNS_SSH`, after the `@`), ACME-CA.md steps 1, 3 and 5 (`DNS_IP`), step 5 (`DNS_SERVER`, with `:53`) |
 | Harbor's namespace | `svc-harbor-…` | the Supervisor, when Harbor is installed (HARBOR.md step 7 prints it after `Harbor namespace:`; step 1, run again, after `namespace/`) | ACME-DNS.md steps 4 to 6 (`VSPHERE_NAMESPACE`, `APP_NAMESPACE`); steps 5 to 7, 11 and 12 find it themselves |
 | the Supervisor's address | `192.0.2.50:443` | the Supervisor kubeconfig (step 3) | ACME-DNS.md steps 4 to 6 (`VKS_API`) |
-| the DNS key's name | `supervisor-svc-harbor-…` | ACME-DNS.md step 4 (`KEY_NAME`) | ACME-DNS.md steps 5 and 6, steps 5 and 12 (`KEY_NAME`) |
+| the DNS key's name | `supervisor-svc-harbor-…` | ACME-DNS.md step 4 (`KEY_NAME`) | ACME-DNS.md steps 5, 6 and 8, steps 5 and 12 (`KEY_NAME`) |
 | Harbor's name | `harbor.k8s.example.com` | HARBOR.md step 4 or step 12 (`hostname:` in `harbor-data-values.yml`) | ACME-DNS.md step 5 (`APP_HOST`), the address record (`HOST`), steps 1, 6, 7, 11 and 12 |
 | Harbor's address | the address HARBOR.md step 7 prints | the Supervisor | the address record (step 1 for a new Harbor, else step 3; `ADDRESS`) |
 | `SUPERVISOR_CONTEXT` | `supervisor` | your Supervisor login | every block of this page and of HARBOR.md |
