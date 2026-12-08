@@ -1280,6 +1280,7 @@ $BIND_DIR = "/etc/bind"
 - `AlreadyExists`: a Secret of that name is there, and you may not read it. If this key was handed over before, or this block ended without a
   line, run [the next block](#put-a-changed-key-in-the-secret-dns-administrator): the Secret then holds the right key. Else first ask the team what that Secret is.
 - `Permission denied (publickey…)` or `Host key verification failed`: run `ssh alice@192.0.2.10 true` by hand until it asks nothing.
+- `Bad SSH2 cipher spec` (Photon OS 5): run [Photon OS 5](PREREQS.md#photon-os-5)'s line again.
 - `sudo: a password is required` or `sudo: interactive authentication is required`: *Let your login read the key* was not run for this key and login, or `BIND_DIR` is not the server's.
 - `No such file or directory`: `KEY_NAME` is not a key of this server, or its record is not there: step 4.
 - `FAILED: the DNS server did not send a whole key`: run step 7 on the server.
@@ -1566,8 +1567,8 @@ same `ok:` line. Then tell the namespace's user the DNS server's address, the ke
   namespace's user what that Secret is first.
 - `FAILED: the DNS server's record is not for …`: step 4 was run with other values: for a vSphere Namespace, `VKS_CLUSTER` is `supervisor`,
   and `VSPHERE_NAMESPACE` and `APP_NAMESPACE` are both the vSphere Namespace.
-- `Permission denied (publickey…)`, `Host key verification failed`, `sudo: …`, `No such file or directory` or `FAILED: the DNS server did not
-  send a whole key`: as in [Hand the key over the first time](#hand-the-key-over-the-first-time-dns-administrator).
+- `Permission denied (publickey…)`, `Host key verification failed`, `Bad SSH2 cipher spec`, `sudo: …`, `No such file or directory` or `FAILED: the DNS
+  server did not send a whole key`: as in [Hand the key over the first time](#hand-the-key-over-the-first-time-dns-administrator).
 - `FAILED: … written and not read back`: run the block again; it then says `kept:`.
 - `FAILED: … does NOT hold the key that was sent`: something on the Supervisor changes Secrets as they are made; ask the vSphere administrator.
 - `Forbidden`: your SSO user has no **Can edit** on the vSphere Namespace; for Harbor's namespace, use a vCenter administrator's login.
