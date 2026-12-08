@@ -2081,7 +2081,7 @@ spec:
   root CA that signed the address in `ACME_SERVER`. A connection error: the Supervisor cannot
   reach your CA (Prerequisites table).
 - `Unauthorized`: run [Renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login), then this
-  block again. `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+  block again. `Forbidden`: `ARGOCD_NAMESPACE` is not your vSphere Namespace, or your SSO user has no **Namespaces Edit** role on it.
 
 ### 12.2 Request the certificate
 
@@ -2179,7 +2179,7 @@ CA, the order the ACME order, and the challenge the record it writes).
   shows the CA's reason. For a host name more than one label under `DNS_ZONE` (such as
   `argocd.team.k8s.example.com`), your CA may sign only names one label under the zone: use one
   such as `argocd.k8s.example.com`, or ask the CA administrator.
-- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+- `Forbidden`: `ARGOCD_NAMESPACE` is not your vSphere Namespace, or your SSO user has no **Namespaces Edit** role on it.
 
 ### 12.3 Copy the certificate for ArgoCD
 

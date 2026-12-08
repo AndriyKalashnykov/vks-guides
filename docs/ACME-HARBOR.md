@@ -754,18 +754,18 @@ nodes resolve <Harbor's name> and trust its certificate`.
 - **podman and docker:** [IMAGE.md step 1](IMAGE.md#1-get-harbors-ca) and [step 2](IMAGE.md#2-trust-harbors-ca).
   Harbor hands out your root CA as its CA now, so the CA these steps fetch is your root CA.
 - **Pipelines built with [CICD.md](CICD.md):** after step 9, run [CICD.md
-  step 3](CICD.md#3-give-the-cluster-two-harbor-robots) again on the machine that ran HARBOR.md step 9, once
-  for each `VKS_CLUSTER` and `GIT_SERVER` you ran it with, with that cluster's kubeconfig there (or copy the
+  step 3](CICD.md#3-give-the-cluster-two-harbor-robots) again on the machine that ran HARBOR.md step 9, with
+  the `VKS_CLUSTER` and `GIT_SERVER` you ran CICD.md with and that cluster's kubeconfig there (or copy the
   new `harbor-ca.crt` into the Harbor folder of the machine that ran CICD.md, and run it there): it refreshes
   the ConfigMap `harbor-ca` with your root CA and prints `configmap/harbor-ca configured`. Until then builds
   cannot push. For a Harbor that step 8 renamed this is not enough: CICD.md step 3 keeps the Secrets
   `harbor-push` and `harbor-pull`, which hold the old name. As its **If not** says for expired robots,
-  delete both robots and both Secrets and run it again (CICD.md makes one pair of robots: do this for one
-  cluster and Git server). Then give the build the new name: with Tekton, run [CICD.md step
-  7](CICD.md#with-gitea-and-tekton-2) again; with GitLab, replace the old name with the new one in
-  `.gitlab-ci.yml` of the project `cicd/ci` (three places; CICD.md step 4, run again, keeps that file). Then
-  push a change ([CICD.md step 8](CICD.md#8-change-the-page)): until a build writes the new name into
-  `deploy`, ArgoCD deploys the image by its old name.
+  delete both robots and both Secrets and run it again, on the machine that ran HARBOR.md step 9: its
+  `harbor-data-values.yml` holds the new name, which CICD.md steps 3 and 7 read. Then give the build the new
+  name: with Tekton, run [CICD.md step 7](CICD.md#with-gitea-and-tekton-2) again; with GitLab, replace the old
+  name with the new one in `.gitlab-ci.yml` of the project `cicd/ci` (three places; CICD.md step 4, run
+  again, keeps that file). Then run [CICD.md step 6](CICD.md#6-build-it-once) again, which builds and writes
+  the new name into `deploy`: until then, ArgoCD deploys the image by its old name.
 - **Browsers:** [USER-IDP-LOGIN.md step
   2](USER-IDP-LOGIN.md#2-trust-the-cas-once-on-the-machine-whose-browser-you-sign-in-with), with `CA_FILE` set
   to `$HOME/root.crt` (on Windows after WSL: `$HOME\root.crt`). On Linux set both `CA_NAME` and `OLD_NAME`
