@@ -171,7 +171,8 @@ when two thirds of its life have passed, so after about 20 days for the 30-day c
 Namespace user** runs [ARGOCD.md 12.5](ARGOCD.md#125-renewal), which gives ArgoCD a copy of the new
 certificate under a new name and then deletes the old copy. 12.5 says how to read the next renewal time
 (put it in your calendar), has a check that shows whether ArgoCD serves the latest certificate (it prints
-`RUN 12.5` when not), and says what not to try instead.
+`RUN 12.5` when not, or `RUN 12.4 again` when ArgoCD's server has not loaded the copy the instance already
+names), and says what not to try instead.
 
 The others keep the chain working:
 
