@@ -876,8 +876,9 @@ cert-manager cannot renew.
 **vCenter administrator, in a maintenance window.** First do what [HARBOR.md step
 13](HARBOR.md#13-use-your-organizations-certificate-optional) says at its end: set `HARBOR_TLS_CRT`,
 `HARBOR_TLS_KEY` and `HARBOR_CA_CRT` to `""` and do its items again. Harbor then serves its earlier CA, and
-VKS replaces the nodes again; clients trust Harbor's CA again with [IMAGE.md steps 1 and
-2](IMAGE.md#1-get-harbors-ca). Harbor keeps its name and its address record.
+VKS replaces the nodes again; after its HARBOR.md step 9, clients trust Harbor's CA again with [IMAGE.md steps 1
+and 2](IMAGE.md#1-get-harbors-ca), compared with step 9's fingerprint. Harbor keeps its name and its address
+record.
 
 Then run this block on the same machine to stop the renewals and delete what this page made. It reads everything
 it needs before it deletes anything. It stops while `harbor-data-values.yml` still holds a certificate. It also
