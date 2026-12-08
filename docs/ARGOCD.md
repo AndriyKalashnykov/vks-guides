@@ -2266,7 +2266,7 @@ certificate into the Secret `argocd-server-tls` that ArgoCD's server reads (10 m
 connects to ArgoCD's address as `ARGOCD_HOST` every 10 seconds and compares the serial number of the
 certificate it is shown with the one 12.2 issued, until it is shown twice in a row. ArgoCD's server does
 not always load a certificate that arrives together with a new address: when it shows another
-certificate three times, or even once before it shows the issued one twice in a row, the block restarts
+certificate three times, or once and then the issued one, the block restarts
 it once (it deletes the `argocd-server` pod) and waits up to about 3 minutes. Then it checks the
 certificate with your root CA only. Set `ARGOCD_VERSION` as in step 3 (used only for a new instance),
 and `ROOT_CA_FILE` as in 12.1.
@@ -2385,7 +2385,7 @@ else
     echo "FAILED: the argocd-server pod was not deleted (see the error above); ArgoCD still serves $OLD"
   elif [ "$MATCH" = yes ] && [ "$RC" -eq 0 ] && [ "$SERVED" = "$SOURCE" ]; then
     echo "ok: ArgoCD at https://$IP serves the certificate of $ARGOCD_HOST that your root CA signed, $SERVED"
-  elif [ "$MATCH" = yes ]; then
+  elif [ "$MATCH" = yes ] && { [ -z "$SERVED" ] || [ "$SERVED" = "$SOURCE" ]; }; then
     printf '%s\n' "$OUT" | grep -i 'error'
     echo "FAILED: ArgoCD at $IP shows no certificate for $ARGOCD_HOST that your root CA signed"
   elif [ -z "$SERVED" ]; then
@@ -2563,9 +2563,10 @@ find the name, or warns.
 - `FAILED: … shows no certificate … that your root CA signed`: ArgoCD serves the issued certificate, but
   the check with your root CA failed: `ARGOCD_HOST` is not the name of 12.2, or `ROOT_CA_FILE` is not
   the root of your ACME CA (on Linux, macOS and WSL the `verify error` line above says which; Windows
-  prints no such line). When the line above is a connection error instead (`Connection refused`,
-  `connect error`), or the names are right, run this block again: a server may still show its earlier
-  certificate, and the next run restarts it.
+  prints no such line). When the line above is a connection error (`Connection refused`, `connect
+  error`) or `self-signed certificate`, or the names are right, run this block again: a connection may
+  still have shown ArgoCD's earlier certificate; the block restarts the server when it sees that
+  certificate, which can take more than one run.
 - `FAILED: no certificate from ArgoCD at …`: your machine cannot reach ArgoCD's address on port 443
   (Prerequisites table), or, after `restarting`, the new server does not answer yet: run this block
   again.
