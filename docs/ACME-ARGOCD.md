@@ -69,8 +69,9 @@ Do the items in this order: each one needs what the items before it made.
    its cert-manager asks those of its workload network for the zone's name server, and those of its
    management network for the CA's name and your DNS server's name. Nothing checks this from the
    Supervisor before item 10: there, an Issuer with `no such host` means its management network's DNS
-   servers do not find the zone (12.1's **If not**), and at item 11 a Certificate that does not get
-   `Ready` and `Could not find the SOA record` mean its workload network's do not (12.2's **If not**).
+   servers do not find the CA's name (12.1's **If not**), and at item 11 a Certificate that does not
+   get `Ready` and `Could not find the SOA record` mean its workload network's do not find the zone
+   (12.2's **If not**).
 3. **CA administrator, and the root CA's owner for step 2: build the CA.** The CA signs only names that
    cert-manager proved in the zone, and the root CA's key stays offline. Run
    [ACME-CA.md step 1](ACME-CA.md#1-check-the-server),
