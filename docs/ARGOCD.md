@@ -48,10 +48,11 @@ the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-firewall)):
 | ArgoCD, on the Supervisor | the VKS cluster's API address | 6443 | deploying the test app (steps 7, 8) |
 | the VKS cluster's nodes | `docker.io` | 443 | the test app's image (step 8) |
 | your machine (laptop or jump box) | the test app's address (step 8) | 80 | checking that the app answers |
-| the Supervisor control plane (cert-manager; on a VDS network, its addresses on whichever of its networks routes to that server, the workload or the management network; with NSX, the source addresses the vSphere administrator names) | your ACME CA | 443 | requesting ArgoCD's certificate (step 12) |
+| the Supervisor control plane (cert-manager; on a VDS network, allow both its management-network addresses (from **Starting IP Address** on, in **Management Network**) and its workload network's addresses (**IP Address Range(s)** of the primary network in **Workload Networks**), in the vSphere Client under **Configure** → **Supervisor** → **Network**; with NSX, the source addresses the vSphere administrator names) | your ACME CA | 443 | requesting ArgoCD's certificate (step 12) |
 | the Supervisor control plane (as above) | the DNS servers set for the Supervisor's workload network | 53 (UDP and TCP) | finding your zone and its name server (step 12) |
-| the Supervisor control plane (as above) | the DNS servers set for the Supervisor's management network | 53 (UDP and TCP) | the CA's name and your DNS server's name (step 12) |
-| the Supervisor control plane (as above) | your DNS server | 53 (UDP and TCP) | writing (DNS UPDATE) and checking the challenge record (step 12); lookups also come from both sets of the Supervisor's DNS servers |
+| the Supervisor control plane (as above) | the DNS servers set for the Supervisor's management network | 53 (UDP and TCP) | the CA's name and the zone's name server's name (step 12) |
+| the Supervisor control plane (as above) | your DNS server | 53 (UDP and TCP) | writing (DNS UPDATE) and checking the challenge record (step 12) |
+| the DNS servers set for the Supervisor's workload and management networks | your DNS server | 53 (UDP and TCP) | the zone's names: the challenge record, the CA's and the name server's (step 12) |
 | your ACME CA | your DNS server | 53 | reading the challenge record (step 12) |
 
 ## 1. Check for an ArgoCD you have
@@ -2174,7 +2175,8 @@ CA, the order the ACME order, and the challenge the record it writes).
   describe challenge` shows why. `dns: bad authentication`: the Secret holds another key than the
   DNS server; another refusal from the DNS server: the key may not write that name. Ask the DNS
   administrator. A connection error: the Supervisor cannot reach the DNS server (Prerequisites
-  table). `no such host`: as in 12.1's **If not**.
+  table). `no such host` with the zone's name server's name (`ns.k8s.example.com`): the DNS servers set for the
+  Supervisor's management network do not find it ([ACME-DNS.md, Delegate the zone](ACME-DNS.md#delegate-the-zone)).
 - `Could not find the SOA record`: the Supervisor's DNS servers (those set for its workload network)
   do not find your zone: ask the DNS administrator to delegate it or forward it to the DNS server.
 - An order `invalid`: `kubectl --kubeconfig <Supervisor kubeconfig> -n <namespace> describe order`

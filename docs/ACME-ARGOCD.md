@@ -67,7 +67,7 @@ Do the items in this order: each one needs what the items before it made.
    through both of its sets of DNS servers (the vSphere administrator sees them in the vSphere
    Client: **Supervisor Management** → **Supervisors** → *your Supervisor* → **Configure** → **Supervisor** → **Network**):
    its cert-manager asks those of its workload network for the zone's name server, and those of its
-   management network for the CA's name and your DNS server's name. Nothing checks this from the
+   management network for the CA's name and the zone's name server's name (`ns.k8s.example.com`), which cert-manager looks up to check the record. Nothing checks this from the
    Supervisor before item 10: there, an Issuer with `no such host` means its management network's DNS
    servers do not find the CA's name (12.1's **If not**), and at item 11 a Certificate that does not
    get `Ready` and `Could not find the SOA record` mean its workload network's do not find the zone
