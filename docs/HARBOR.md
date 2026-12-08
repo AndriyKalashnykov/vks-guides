@@ -1402,7 +1402,9 @@ if (-not $SUP) { "FAILED: cannot read the Supervisor (see the error above)" } el
       "sha256 Fingerprint=$($F.Replace('-', ':'))"
       $H = if ((curl.exe -q -s --ssl-no-revoke --cacert "$CA.new" --connect-timeout 20 --max-time 30 -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
       "Harbor at https://$HARBOR_FQDN with this CA: http=$H"
-      if ($H -eq '200') { Move-Item -Force "$CA.new" $CA; "kept $CA" } else { Remove-Item -Force "$CA.new" }
+      if ($H -eq '200') {
+        try { Move-Item -Force -LiteralPath "$CA.new" -Destination $CA -ErrorAction Stop; "kept $CA" } catch { Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"; "FAILED: $CA was not replaced ($($_.Exception.Message))" }
+      } else { Remove-Item -Force "$CA.new" }
     } catch {
       Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"
       "FAILED: no CA certificate read (see the error above)"
@@ -1424,6 +1426,8 @@ on macOS), `Harbor at https://<your Harbor name> with this CA: http=200`, then `
   (PowerShell: no error above it): the Secret has no `ca.crt`, and VKS clusters cannot trust
   Harbor either
   ([Broadcom KB 441275](https://knowledge.broadcom.com/external/article/441275/error-failed-to-call-extension-handler-g.html)).
+- `FAILED: … was not replaced`: read the error above it (on Windows, in the brackets), such as the file being open
+  in another program; the old file is as it was.
 - `found: none`: Harbor is still being installed (step 6) or reconfigured (**FINISH** a moment
   ago: run it again in a minute), or `tlsSecretLabels` was changed in
   `harbor-data-values.yml`. Two or more names: stop; this guide cannot tell which is Harbor's.
@@ -2666,8 +2670,14 @@ if ($ERR) { "NOT WRITTEN: $ERR" } else {
   if (@($OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' }).Count -ne 3) {
     "FAILED: the file did not come out as expected; $VALUES is as it was"
   } else {
-    [IO.File]::WriteAllText($VALUES, ($OUT -join "`n") + "`n")
-    $OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' }
+    try {
+      [IO.File]::WriteAllText("$VALUES.new", ($OUT -join "`n") + "`n")
+      Move-Item -Force -LiteralPath "$VALUES.new" -Destination $VALUES -ErrorAction Stop
+      $OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' }
+    } catch {
+      Remove-Item -Force -ErrorAction SilentlyContinue "$VALUES.new"
+      "FAILED: $VALUES was not replaced ($($_.Exception.Message)); it is as it was"
+    }
   }
 }
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TMP
