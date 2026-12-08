@@ -92,8 +92,8 @@ The connections this guide needs, for a firewall (all TCP, besides DNS, which is
 |---|---|---|---|
 | your machine (laptop or jump box) | your machine (the DNS server) | 22 | this guide; step 6 reads the key |
 | your machine (the DNS server) | your distribution's package and changelog servers | 443 or 80 | bind and its changelog (step 1) |
-| the cluster's nodes; for a vSphere Namespace, the Supervisor control plane (cert-manager; on a VDS network, allow both its management-network addresses (from **Starting IP Address** on, in **Management Network**) and its workload network's addresses (**IP Address Range(s)** of the primary network in **Workload Networks**), in the vSphere Client under **Configure** → **Supervisor** → **Network**; with NSX, the source addresses the vSphere administrator names) | your machine (the DNS server) | 53 | writing (DNS UPDATE), checking and removing the TXT record |
-| the DNS servers your clusters and users ask | your machine (the DNS server) | 53 | the zone's names |
+| the cluster's nodes; for a vSphere Namespace, the Supervisor control plane (cert-manager; on a VDS network, allow both its management-network addresses (the five consecutive addresses that start at **Starting IP Address**, in **Management Network**) and its workload network's addresses (**IP Address Range(s)** of the primary network in **Workload Networks**), in the vSphere Client under **Configure** → **Supervisor** → **Network**; with NSX, the source addresses the vSphere administrator names) | your machine (the DNS server) | 53 | writing (DNS UPDATE), checking and removing the TXT record |
+| the DNS servers your clusters and users ask, and those set for the Supervisor's workload and management networks | your machine (the DNS server) | 53 | the zone's names |
 | your machine (the DNS server) | your NTP servers | 123 | the clock |
 | your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (step 6) |
 | your machine (laptop or jump box) | the Supervisor's address (in the Supervisor kubeconfig) | 443 | kubectl (step 6, a vSphere Namespace) |
@@ -505,7 +505,8 @@ An app's name needs its address record in this zone too, for its users: [Add an 
 
 **If not:** where cert-manager later says `Could not find the SOA record`, your clusters' DNS does not find the zone: correct the delegation or
 the forwarding. For a vSphere Namespace the checks come first at [ARGOCD.md 12.1](ARGOCD.md#121-create-the-issuer) (an Issuer with
-`no such host`: the CA's name), then at [12.2](ARGOCD.md#122-request-the-certificate) (a Certificate that does not get `Ready`; its **If not**). The Supervisor's cert-manager finds the zone through the DNS servers set for its workload network,
+`no such host`: the CA's name), then at [12.2](ARGOCD.md#122-request-the-certificate) (a Certificate that does not get `Ready`; its **If not**); for Harbor, at [ACME-HARBOR.md steps 5](ACME-HARBOR.md#5-check-the-root-ca-and-create-the-issuer)
+and [6](ACME-HARBOR.md#6-request-the-certificate). The Supervisor's cert-manager finds the zone through the DNS servers set for its workload network,
 and looks up the CA's name and the zone's name server's name (`ns.k8s.example.com`) through those set for its management network: both must
 find the zone. The vSphere administrator sees both in the vSphere Client: **Supervisor Management** → **Supervisors** → *the Supervisor*
 → **Configure** → **Supervisor** → **Network**, each under **DNS Server(s)** in **Management Network** and in **Workload Networks**. From a machine
