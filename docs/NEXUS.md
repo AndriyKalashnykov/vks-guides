@@ -1044,7 +1044,7 @@ elif ! mv -f "$NEXUS_CA.new" "$NEXUS_CA"; then
   rm -f "$NEXUS_CA.new"; echo "FAILED: $NEXUS_CA not replaced (see the error above)"
 else
   echo "saved $NEXUS_CA"
-  curl -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -o /dev/null "https://${NEXUS_REGISTRY}/service/rest/v1/status/writable" \
+  command curl -q -fsS --connect-timeout 20 --cacert "$NEXUS_CA" --capath /dev/null -o /dev/null "https://${NEXUS_REGISTRY}/service/rest/v1/status/writable" \
     && echo "Nexus answers at https://${NEXUS_REGISTRY}"
 fi
 ```
@@ -1071,7 +1071,7 @@ if ($LASTEXITCODE -eq 0 -and $B) {
   "sha256 Fingerprint=$([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($C.RawData)).Replace('-', ':'))"
   Set-Content -Encoding ascii -NoNewline -Path $NEXUS_CA -Value $PEM
   "saved $NEXUS_CA"
-  curl.exe -fsS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA @RV "https://$H/service/rest/v1/status/writable"
+  curl.exe -q -fsS --connect-timeout 20 --ssl-no-revoke --cacert $NEXUS_CA @RV "https://$H/service/rest/v1/status/writable"
   if ($LASTEXITCODE -eq 0) { "Nexus answers at https://$NEXUS_REGISTRY" }
 } else {
   "FAILED: no CA read (see the error above)"

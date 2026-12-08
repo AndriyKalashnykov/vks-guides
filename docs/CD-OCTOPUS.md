@@ -97,7 +97,7 @@ VKS_CLUSTER="my-app-cluster"
 SUPERVISOR_CONTEXT="supervisor"
 SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
 
-vks_fetch() { curl -sS --connect-timeout 20 --max-time 30 "$@"; }
+vks_fetch() { command curl -q -sS --connect-timeout 20 --max-time 30 --capath /dev/null "$@"; }
 V="$(vks_fetch --cacert "$HOME/octopus-ca.pem" "https://$OCTOPUS_ADDRESS/api" | sed -n 's/.*"Version": *"\([^"]*\)".*/\1/p')"
 if [ -n "$V" ]; then echo "Octopus: $V"; else echo "FAILED: Octopus did not return its version"; fi
 echo "Nexus: $(vks_fetch --cacert "$HOME/nexus-ca.pem" -o /dev/null -w '%{http_code}' "https://$NEXUS_REGISTRY/service/rest/v1/status")"
@@ -123,7 +123,7 @@ $SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
 
 function vks_fetch($CA, $ADDR, $NAME, $URLPATH) {
   $RV = @(); if ($ADDR -match '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') { $RV = '--resolve', "${NAME}:443:$ADDR"; $ADDR = $NAME }
-  curl.exe -sS --connect-timeout 20 --max-time 30 --ssl-no-revoke --cacert $CA @RV -D - --suppress-connect-headers "https://$ADDR$URLPATH" | Out-String
+  curl.exe -q -sS --connect-timeout 20 --max-time 30 --ssl-no-revoke --cacert $CA @RV -D - --suppress-connect-headers "https://$ADDR$URLPATH" | Out-String
 }
 function vks_status($T) { if ($T -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' } }
 $O = vks_fetch "$HOME\octopus-ca.pem" $OCTOPUS_ADDRESS 'octopus-web.octopus.svc' '/api'
@@ -509,7 +509,7 @@ kept` (`token …: saved` on another machine, which has no token files yet; Gite
 
 **If not:**
 - `FAILED: Gitea did not accept …`: the password or `GITEA_ADDRESS` is wrong, or this machine does not
-  trust Gitea's CA (`curl --cacert ~/gitea-ca.pem https://<GITEA_ADDRESS>` says why).
+  trust Gitea's CA (`command curl -q -v --cacert ~/gitea-ca.pem --capath /dev/null https://<GITEA_ADDRESS>` says why; Windows: `curl.exe -q -v --ssl-no-revoke --cacert …`).
 - `FAILED: … could not be made private` (Windows): the error from icacls above it says why.
 - `deployments.apps "gitea" not found`: `VKS_CLUSTER` is not Gitea's cluster (both ways of GITEA.md
   step 4 run Gitea as the deployment `gitea` in the namespace `gitea`).

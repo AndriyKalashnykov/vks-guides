@@ -1310,7 +1310,7 @@ elif ! mv -f "$OCTOPUS_CA.new" "$OCTOPUS_CA"; then
   rm -f "$OCTOPUS_CA.new"; echo "FAILED: $OCTOPUS_CA not replaced (see the error above)"
 else
   echo "saved $OCTOPUS_CA"
-  curl -fsS --connect-timeout 20 --cacert "$OCTOPUS_CA" "https://${IP}/api" | grep -o '"Version": *"[^"]*"' \
+  command curl -q -fsS --connect-timeout 20 --cacert "$OCTOPUS_CA" --capath /dev/null "https://${IP}/api" | grep -o '"Version": *"[^"]*"' \
     && echo "Octopus answers at https://${IP}" || echo "FAILED: Octopus does not answer at https://${IP}/api (see the error above)"
   G="$(vks_kc get service octopus-grpc -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
   if [ -z "$G" ]; then
@@ -1345,7 +1345,7 @@ if ($LASTEXITCODE -eq 0 -and $B) {
   Set-Content -Encoding ascii -NoNewline -Path $OCTOPUS_CA -Value $PEM
   "saved $OCTOPUS_CA"
   $global:LASTEXITCODE = $null
-  $A = curl.exe -fsS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA --resolve "octopus-web.octopus.svc:443:$IP" https://octopus-web.octopus.svc/api
+  $A = curl.exe -q -fsS --connect-timeout 20 --ssl-no-revoke --cacert $OCTOPUS_CA --resolve "octopus-web.octopus.svc:443:$IP" https://octopus-web.octopus.svc/api
   if ($LASTEXITCODE -eq 0) { "Version: $((($A | Out-String) | ConvertFrom-Json).Version)"; "Octopus answers at https://$IP" } else { "FAILED: Octopus does not answer at https://$IP/api (see the error above)" }
   $G = kc get service octopus-grpc -o 'jsonpath={.status.loadBalancer.ingress[0].ip}'
   if (-not $G) { "FAILED: octopus-grpc has no address yet (step 4)" } else { try {
