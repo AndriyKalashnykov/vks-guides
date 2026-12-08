@@ -505,8 +505,9 @@ An app's name needs its address record in this zone too, for its users: [Add an 
 
 **If not:** where cert-manager later says `Could not find the SOA record`, your clusters' DNS does not find the zone: correct the delegation or
 the forwarding. For a vSphere Namespace that check comes only at [ARGOCD.md 12.2](ARGOCD.md#122-request-the-certificate): a Certificate that
-does not get `Ready` (its **If not**). The Supervisor asks the DNS servers set for its workload network; the vSphere administrator sees them in
-the vSphere Client: **Supervisor Management** → **Supervisors** → *the Supervisor* → **Configure** → **Supervisor** → **Network**.
+does not get `Ready` (its **If not**). The Supervisor's cert-manager finds the zone through the DNS servers set for its workload network,
+and looks up the CA's name and your DNS server's name through those set for its management network: both must find the zone. The vSphere
+administrator sees both in the vSphere Client: **Supervisor Management** → **Supervisors** → *the Supervisor* → **Configure** → **Supervisor** → **Network**.
 
 ### Add an address record
 
