@@ -1296,7 +1296,7 @@ if (-not $SUP) { "FAILED: cannot read the Supervisor (see the error above)" } el
 nodes come up and old ones go. At the end: `machines updated: <n> of <n>` with as many machines
 as you recorded, each `Running` with `READY` and `UP-TO-DATE` `True`. The total can differ from
 the record if the Cluster Autoscaler add-on (it adds and removes nodes by load) added or removed
-a node. An old machine that is being deleted may count as updated for a moment.
+a node. An old machine may count as updated while it is being deleted: wait until it is gone.
 
 **If not:**
 - `FAILED: … has no supervisor-uid …`: run step 1 first. `FAILED: … belongs to another

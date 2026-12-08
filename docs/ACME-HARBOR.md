@@ -977,7 +977,7 @@ else
       echo "kept: the DNS key's Secret, which no Issuer names: set KEY_NAME to its name and run this block again"
     fi
   fi
-  if [ ! -e "$ACME_DIR" ]; then echo "nothing left: $ACME_DIR is already gone"; elif rm -rf "$ACME_DIR"; then echo "deleted: $ACME_DIR"; else echo "FAILED: $ACME_DIR was not deleted (see the error above)"; fi
+  if [ ! -e "$ACME_DIR" ] && [ ! -L "$ACME_DIR" ]; then echo "already gone: $ACME_DIR"; elif rm -rf "$ACME_DIR"; then echo "deleted: $ACME_DIR"; else echo "FAILED: $ACME_DIR was not deleted (see the error above)"; fi
 fi
 ```
 
@@ -1106,7 +1106,7 @@ if (-not $HARBOR_FQDN) {
     }
     $WAS = Test-Path -LiteralPath $ACME_DIR
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $ACME_DIR
-    if (-not $WAS) { "nothing left: $ACME_DIR is already gone" } elseif (Test-Path -LiteralPath $ACME_DIR) { "FAILED: $ACME_DIR was not deleted" } else { "deleted: $ACME_DIR" }
+    if (-not $WAS) { "already gone: $ACME_DIR" } elseif (Test-Path -LiteralPath $ACME_DIR) { "FAILED: $ACME_DIR was not deleted" } else { "deleted: $ACME_DIR" }
   }
 }
 ```
@@ -1116,10 +1116,12 @@ if (-not $HARBOR_FQDN) {
 **Expect:** `ok: the certificate Harbor serves at <Harbor's name> is not from your ACME CA`,
 `certificate.cert-manager.io "harbor-acme" deleted`, `secret "harbor-acme-tls" deleted`, `issuer.cert-manager.io
 "acme-issuer" deleted`, `secret "acme-issuer-account" deleted` and `secret "supervisor-svc-harbor-…" deleted` (newer
-kubectl adds `from <Harbor's namespace> namespace`), then `deleted: …/acme`. On a second run: `nothing left: …/acme is
-already gone` alone: the first run deleted everything.
+kubectl adds `from <Harbor's namespace> namespace`), then `deleted: …/acme`. On a second run: `already gone: …/acme` alone:
+the first run deleted everything.
 
 **If not:**
+- `already gone: …/acme` on the first run: step 7 ran on another machine; delete the folder `acme` there (it holds
+  Harbor's private key).
 - `FAILED: this openssl is …`: install OpenSSL 3 or later ([PREREQS.md](PREREQS.md)).
 - `FAILED: … still holds a certificate` or `FAILED: Harbor at … still serves a certificate from your ACME CA`: do
   HARBOR.md step 13 with the three variables `""` first, as above, until Harbor serves its own certificate again.
