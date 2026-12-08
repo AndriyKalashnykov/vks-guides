@@ -93,7 +93,7 @@ Group page: [Operations and observability](OPERATE.md).
 | [Run a small ACME CA](ACME-CA.md) | part | — | — | — | — | — |
 | [Run a DNS zone for your ACME CA](ACME-DNS.md) | part | — | — | — | — | — |
 | [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | part | — | — | — | — | — |
-| [Headlamp](HEADLAMP.md) | part | part | part | part | part | — |
+| [Headlamp](HEADLAMP.md) | ✅ | ✅ | ✅ | ✅ | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
 | [Logs and traces in Grafana](OBSERVABILITY.md) | part | part | part | part | — | — |
