@@ -32,7 +32,7 @@ blocks) and one that holds the VKS cluster (`VSPHERE_NAMESPACE`). They can be th
 
 Written for ArgoCD Service 1.3.0 on VCF 9.1.1 with VKS 3.8.
 
-The connections this guide needs, for a firewall (all TCP, besides DNS; for a registry, also
+The connections this guide needs, for a firewall (all TCP, besides DNS, which is UDP and TCP; for a registry, also
 the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-firewall)):
 
 | from | to | port | for |
@@ -48,7 +48,7 @@ the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-firewall)):
 | ArgoCD, on the Supervisor | the VKS cluster's API address | 6443 | deploying the test app (steps 7, 8) |
 | the VKS cluster's nodes | `docker.io` | 443 | the test app's image (step 8) |
 | your machine (laptop or jump box) | the test app's address (step 8) | 80 | checking that the app answers |
-| the Supervisor control plane (cert-manager; on a VDS network, allow both its management-network addresses (from **Starting IP Address** on, in **Management Network**) and its workload network's addresses (**IP Address Range(s)** of the primary network in **Workload Networks**), in the vSphere Client under **Configure** → **Supervisor** → **Network**; with NSX, the source addresses the vSphere administrator names) | your ACME CA | 443 | requesting ArgoCD's certificate (step 12) |
+| the Supervisor control plane (cert-manager; on a VDS network, allow both its management-network addresses (in static mode, the five consecutive addresses that start at **Starting IP Address**, in **Management Network**; with DHCP, the addresses your DHCP server gives the control plane) and its workload network's addresses (**IP Address Range(s)** of the primary network in **Workload Networks**), in the vSphere Client under **Configure** → **Supervisor** → **Network**; with NSX, the source addresses the vSphere administrator names) | your ACME CA | 443 | requesting ArgoCD's certificate (step 12) |
 | the Supervisor control plane (as above) | the DNS servers set for the Supervisor's workload network | 53 (UDP and TCP) | finding your zone and its name server (step 12) |
 | the Supervisor control plane (as above) | the DNS servers set for the Supervisor's management network | 53 (UDP and TCP) | the CA's name and the zone's name server's name (step 12) |
 | the Supervisor control plane (as above) | your DNS server | 53 (UDP and TCP) | writing (DNS UPDATE) and checking the challenge record (step 12) |

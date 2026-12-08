@@ -59,12 +59,12 @@ registry, also the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-fir
 |---|---|---|---|
 | your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor kubeconfig (steps 1, 4 to 9, 11 and 12) |
 | your machine (laptop or jump box) | the DNS server | 22 | reading the DNS key (step 4, and after each *Change a key*, step 11) |
-| the Supervisor control plane (cert-manager; on a VDS network, allow both its management-network addresses (from **Starting IP Address** on, in **Management Network**) and its workload network's addresses (**IP Address Range(s)** of the primary network in **Workload Networks**), in the vSphere Client under **Configure** → **Supervisor** → **Network**; with NSX, the source addresses the vSphere administrator names) | the CA server | 443 | ACME (steps 5, 6 and each renewal) |
-| the Supervisor control plane (as above) | the DNS servers set for the Supervisor's workload network | 53 (UDP and TCP) | finding your zone and its name server (steps 5, 6 and each renewal) |
+| the Supervisor control plane (cert-manager; on a VDS network, allow both its management-network addresses (in static mode, the five consecutive addresses that start at **Starting IP Address**, in **Management Network**; with DHCP, the addresses your DHCP server gives the control plane) and its workload network's addresses (**IP Address Range(s)** of the primary network in **Workload Networks**), in the vSphere Client under **Configure** → **Supervisor** → **Network**; with NSX, the source addresses the vSphere administrator names) | the CA server | 443 | ACME (steps 5, 6 and each renewal) |
+| the Supervisor control plane (as above) | the DNS servers set for the Supervisor's workload network | 53 (UDP and TCP) | finding your zone and its name server (step 6 and each renewal) |
 | the Supervisor control plane (as above) | the DNS servers set for the Supervisor's management network | 53 (UDP and TCP) | the CA's name and the zone's name server's name (steps 5, 6 and each renewal) |
 | the Supervisor control plane (as above) | the DNS server | 53 (UDP and TCP) | writing (DNS UPDATE), checking and removing the TXT record (step 6 and each renewal) |
 | the CA server | the DNS server | 53 | reading the TXT record |
-| the DNS servers your clusters and users ask | the DNS server | 53 | the zone's names: Harbor's, the CA's and the name server's |
+| the DNS servers your clusters and users ask, and those set for the Supervisor's workload and management networks | the DNS server | 53 | the zone's names: Harbor's, the CA's and the name server's |
 | your browser | vCenter (the vSphere Client) | 443 | giving Harbor the certificate (steps 8, 11 and 12) |
 | your machine and your browser | Harbor's address | 443 | checks, podman or docker, web page (steps 8 to 12) |
 | your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (steps 1 and 9 to 12) |
