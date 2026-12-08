@@ -92,7 +92,7 @@ The connections this guide needs, for a firewall (all TCP, besides DNS, which is
 |---|---|---|---|
 | your machine (laptop or jump box) | your machine (the DNS server) | 22 | this guide; step 6 reads the key |
 | your machine (the DNS server) | your distribution's package and changelog servers | 443 or 80 | bind and its changelog (step 1) |
-| the cluster's nodes; for a vSphere Namespace, the Supervisor control plane (its workload-network addresses; with NSX, the Supervisor's egress address: the vSphere administrator supplies them) (cert-manager) | your machine (the DNS server) | 53 | writing (DNS UPDATE), checking and removing the TXT record |
+| the cluster's nodes; for a vSphere Namespace, the Supervisor control plane (cert-manager; its workload-network addresses on a VDS network; with NSX, the source addresses the vSphere administrator names) | your machine (the DNS server) | 53 | writing (DNS UPDATE), checking and removing the TXT record |
 | the DNS servers your clusters and users ask | your machine (the DNS server) | 53 | the zone's names |
 | your machine (the DNS server) | your NTP servers | 123 | the clock |
 | your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (step 6) |
@@ -566,7 +566,7 @@ fi
 
 </details>
 
-<!-- NOT RUN as a block; its steps MEASURED in the end-user run on the lab (2026-12-08): rndc freeze returned before named rewrote the file; cat into the file kept bind:bind, sed -i or mv made it root-owned -->
+<!-- MEASURED 2026-12-08 end-user run: kept x2, ok x1, zone file kept bind:bind 644 -->
 **Expect:** `zone k8s.example.com/IN: loaded serial …`, `OK`, `ok: argocd.k8s.example.com. is 192.0.2.30, serial …` and `rndc thaw`'s
 line about the reload and thaw. Then `dig +short @192.0.2.10 argocd.k8s.example.com A` prints
 `192.0.2.30`. Run again: `kept: …`. Then run [step 7](#7-check-the-zone-and-the-keys).
@@ -576,7 +576,11 @@ line about the reload and thaw. Then `dig +short @192.0.2.10 argocd.k8s.example.
 - `FAILED: the new zone was not made`: read the error above it; the zone file was not changed.
 - `FAILED: … was not written`: `named-checkzone` names what is wrong in the file; correct it with the zone frozen (`rndc freeze
   k8s.example.com`, then `rndc thaw k8s.example.com`).
-- A terminal closed while the block ran: the zone may be frozen, and no key can write to it: run `rndc thaw k8s.example.com`.
+- `FAILED: rndc freeze … did not work` with `already frozen` in the output: an earlier run or edit was stopped:
+  run `rndc thaw k8s.example.com`, then the block again.
+- A terminal closed or a Ctrl-C while the block ran: the zone may be frozen, and no key can write to it: run `rndc thaw k8s.example.com`.
+
+To take a record out, nothing in this page does it yet: `rndc freeze`, delete its line, raise the serial, `rndc thaw`.
 
 ## 4. Make one DNS key for each app namespace
 

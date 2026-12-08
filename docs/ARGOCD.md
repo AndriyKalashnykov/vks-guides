@@ -48,7 +48,7 @@ the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-firewall)):
 | ArgoCD, on the Supervisor | the VKS cluster's API address | 6443 | deploying the test app (steps 7, 8) |
 | the VKS cluster's nodes | `docker.io` | 443 | the test app's image (step 8) |
 | your machine (laptop or jump box) | the test app's address (step 8) | 80 | checking that the app answers |
-| the Supervisor control plane, cert-manager (its workload-network addresses; with NSX, the Supervisor's egress address: the vSphere administrator supplies them) | your ACME CA | 443 | requesting ArgoCD's certificate (step 12) |
+| the Supervisor control plane (cert-manager; its workload-network addresses on a VDS network; with NSX, the source addresses the vSphere administrator names) | your ACME CA | 443 | requesting ArgoCD's certificate (step 12) |
 | the Supervisor control plane (as above) | the Supervisor's DNS servers | 53 (UDP and TCP) | finding your zone's name server (step 12) |
 | the Supervisor control plane (as above) | your DNS server | 53 (UDP and TCP) | writing (DNS UPDATE) and checking the challenge record (step 12); lookups may also come from the DNS servers the Supervisor forwards to |
 | your ACME CA | your DNS server | 53 | reading the challenge record (step 12) |
@@ -2568,7 +2568,7 @@ Remove-Variable CRT -ErrorAction SilentlyContinue
 
 </details>
 
-<!-- NOT RUN as a block: the end-user renewal run (R7) ran its two commands by hand -->
+<!-- MEASURED 2026-12-08 end-user run, user acme-e2e (Can edit on the namespace): ok:, no RUN line -->
 **Expect:** `ArgoCD at <address> serves` with its `serial=…` and `notAfter=…` (when it ends), then `ok:
 ArgoCD serves the latest certificate, serial=…`. After a renewal, until you run 12.5: `RUN 12.5: the latest
 certificate is serial=…`.
@@ -2809,12 +2809,12 @@ instance already named argocd-tls-…`. 12.4 then prints `ok:` again.
 
 Do this to take this guide's certificate out of the instance and delete what step 12 made. ArgoCD then serves
 a certificate it makes itself, which no browser trusts: its web page shows a browser warning again, as before
-step 12. The block checks with your root CA that ArgoCD serves your certificate now, then takes `tlsCert` out
+step 12. The block checks with your root CA that ArgoCD serves your certificate now (also after it has ended), then takes `tlsCert` out
 of the instance and keeps the instance's other `spec.server` settings. It waits until the Supervisor has
 rolled ArgoCD out; the ArgoCD Service then deletes the Secret `argocd-server-tls`, but the running
 `argocd-server` pod keeps serving your certificate until it is replaced. So the block deletes that pod (the
 ArgoCD Service owns its Deployment: never `kubectl rollout restart` it), and checks every 10 seconds, for 3
-minutes at most, until the new pod serves a certificate that your root CA did not sign. Then it deletes the
+minutes at most, until the new pod serves ArgoCD's own certificate, one it signed itself. Then it deletes the
 Certificate, its Secret `<instance>-custom-tls` and the copy the instance named, and the Issuer and its
 account Secret when no other Certificate of the namespace uses them. The DNS key's Secret stays: it is the
 DNS administrator's. After this block ArgoCD has no Secret `argocd-server-tls`, as
@@ -2831,14 +2831,15 @@ ARGOCD_INSTANCE="argocd-1"
 ROOT_CA_FILE="$HOME/root.crt"
 
 vks_served() {
-  OUT="$(openssl s_client -connect "$IP:443" -no-CApath -no-CAstore -CAfile "$ROOT_CA_FILE" </dev/null 2>&1)"
+  OUT="$(openssl s_client -connect "$IP:443" -no_check_time -no-CApath -no-CAstore -CAfile "$ROOT_CA_FILE" </dev/null 2>&1)"
   ISSUER="$(printf '%s\n' "$OUT" | openssl x509 -noout -issuer 2>/dev/null)"
   if [ -z "$ISSUER" ]; then
     SERVED=none
   else
     case "$OUT" in
       *"Verify return code: 0 (ok)"*) SERVED=yours ;;
-      *) SERVED=own ;;
+      *"Verify return code: 18 "*) SERVED=own ;;
+      *) SERVED=other ;;
     esac
   fi
 }
@@ -2900,7 +2901,7 @@ else
     elif [ "$SERVED" = none ]; then
       printf '%s\n' "$OUT" | grep -i 'error'
       echo "FAILED: ArgoCD at $IP shows no certificate; step 12's Certificate and Secrets were kept; run this block again in a minute"
-    else
+    elif [ "$SERVED" = own ]; then
       echo "ok: ArgoCD at https://$IP serves its own certificate, $ISSUER"
       kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete certificate "${ARGOCD_INSTANCE}-tls" --ignore-not-found
       kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete secret "${ARGOCD_INSTANCE}-custom-tls" --ignore-not-found
@@ -2919,6 +2920,8 @@ else
              kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete secret acme-issuer-account --ignore-not-found ;;
         esac
       fi
+    else
+      echo "FAILED: ArgoCD at $IP serves a certificate that neither your root CA nor ArgoCD made ($ISSUER); step 12's Certificate and Secrets were kept"
     fi
   fi
 fi
@@ -2950,11 +2953,15 @@ function vks_served {
     $script:ISSUER = $script:SRV.Issuer
     $C = [Security.Cryptography.X509Certificates.X509Chain]::new()
     $C.ChainPolicy.RevocationMode = 'NoCheck'
-    $C.ChainPolicy.VerificationFlags = 'AllowUnknownCertificateAuthority'
+    $C.ChainPolicy.VerificationFlags = 'AllowUnknownCertificateAuthority, IgnoreNotTimeValid'
     $C.ChainPolicy.ExtraStore.Add($ROOT) | Out-Null
     foreach ($X in $script:SENT) { $C.ChainPolicy.ExtraStore.Add($X) | Out-Null }
-    $script:SERVED = 'own'
-    if ($C.Build($script:SRV) -and $C.ChainElements[$C.ChainElements.Count - 1].Certificate.Thumbprint -eq $ROOT.Thumbprint) { $script:SERVED = 'yours' }
+    $script:SERVED = 'other'
+    if ($C.Build($script:SRV) -and $C.ChainElements[$C.ChainElements.Count - 1].Certificate.Thumbprint -eq $ROOT.Thumbprint) {
+      $script:SERVED = 'yours'
+    } elseif ($script:SRV.Subject -eq $script:SRV.Issuer) {
+      $script:SERVED = 'own'
+    }
   }
 }
 $ROOT = $null; if (Test-Path -LiteralPath $ROOT_CA_FILE -PathType Leaf) { try { $ROOT = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path -LiteralPath $ROOT_CA_FILE).Path) } catch { } }
@@ -3008,10 +3015,10 @@ if (-not $ROOT) {
         "FAILED: the argocd-server pod was not deleted (see the error above); step 12's Certificate and Secrets were kept"
       } elseif ($SERVED -eq 'yours') {
         "NOT YET: ArgoCD at $IP still serves a certificate that your root CA signed; step 12's Certificate and Secrets were kept; run this block again"
-      } elseif ($SERVED -ne 'own') {
+      } elseif ($SERVED -eq 'none') {
         if ($ERR) { $ERR }
         "FAILED: ArgoCD at $IP shows no certificate; step 12's Certificate and Secrets were kept; run this block again in a minute"
-      } else {
+      } elseif ($SERVED -eq 'own') {
         "ok: ArgoCD at https://$IP serves its own certificate, issuer=$ISSUER"
         kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete certificate "${ARGOCD_INSTANCE}-tls" --ignore-not-found
         kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete secret "${ARGOCD_INSTANCE}-custom-tls" --ignore-not-found
@@ -3030,6 +3037,8 @@ if (-not $ROOT) {
           kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete issuer acme-issuer --ignore-not-found
           kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete secret acme-issuer-account --ignore-not-found
         }
+      } else {
+        "FAILED: ArgoCD at $IP serves a certificate that neither your root CA nor ArgoCD made ($ISSUER); step 12's Certificate and Secrets were kept"
       }
     }
   }
@@ -3039,7 +3048,7 @@ Remove-Variable J, A -ErrorAction SilentlyContinue
 
 </details>
 
-<!-- NOT RUN as a block; its parts MEASURED 2026-12-07/08 (lab evidence 2026-12-07-owner-argocd-acme, run10 to run14): the merge patch spec.server.tlsCert: null left server: {} and phase Failed; spec.server: null (tlsCert alone) and the JSON patch remove (with replicas) went Ready; argocd-server-tls deleted; the old pod served the old certificate 10+ minutes; a pod delete brought issuer O=Argo CD within 20 s -->
+<!-- MEASURED 2026-12-08 end-user run, user acme-e2e (Can edit on the namespace): the pod delete was allowed; first run ok, second run the ok: line alone. Its parts MEASURED 2026-12-07/08 (lab evidence 2026-12-07-owner-argocd-acme, run10 to run14): the merge patch spec.server.tlsCert: null left server: {} and phase Failed; spec.server: null (tlsCert alone) and the JSON patch remove (with replicas) went Ready; argocd-server-tls deleted; the old pod served the old certificate 10+ minutes; a pod delete brought issuer O=Argo CD within 20 s -->
 **Expect:** `argocd.argocd-service.vsphere.vmware.com/<instance> patched`, then after one to a few minutes
 `pod "argocd-server-…" deleted` (newer kubectl: `… deleted from <namespace> namespace`), then within a minute
 `ok: ArgoCD at https://<address> serves its own certificate, issuer=O=Argo CD`, then
@@ -3062,6 +3071,8 @@ ArgoCD's page again: ArgoCD's own certificate is self-signed.
 - `FAILED: the argocd-server pod was not deleted`: read the error above it, then run the block again.
 - `FAILED: ArgoCD at … shows no certificate`: the new pod does not answer yet, or your machine cannot reach
   ArgoCD's address on port 443 (Prerequisites table).
+- `FAILED: ArgoCD at … serves a certificate that neither your root CA nor ArgoCD made`: nothing was deleted.
+  `ROOT_CA_FILE` is not the root of your ACME CA: set it as in 12.1, then run the block again.
 - A run that printed `patched` and then `NOT YET` or `FAILED`: the next run finds no copy in the instance
   and leaves it. Delete it yourself once a run has printed `ok:`: `kubectl --kubeconfig <Supervisor
   kubeconfig> -n <namespace> get secret` lists it as `argocd-tls-…`.
