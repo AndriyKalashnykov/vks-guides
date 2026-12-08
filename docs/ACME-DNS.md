@@ -580,7 +580,11 @@ line about the reload and thaw. Then `dig +short @192.0.2.10 argocd.k8s.example.
   run `rndc thaw k8s.example.com`, then the block again.
 - A terminal closed or a Ctrl-C while the block ran: the zone may be frozen, and no key can write to it: run `rndc thaw k8s.example.com`.
 
-To take a record out, nothing in this page does it yet: `rndc freeze`, delete its line, raise the serial, `rndc thaw`.
+To take a record out (no block yet), as root on the DNS server: `rndc freeze <zone>`; in `/var/lib/bind/<zone>.zone`
+delete the line `<name>. … A …` (the freeze writes every name in full, with its trailing dot) and add 1 to the number on the
+`; serial` line; `named-checkzone <zone> /var/lib/bind/<zone>.zone` must print `OK`; then `rndc thaw <zone>`. Keep the
+file's owner `bind`: write it back with `cat new > file`, not an editor that saves a new file as root. Until the thaw no key
+can write to the zone.
 
 ## 4. Make one DNS key for each app namespace
 
@@ -2033,7 +2037,9 @@ fi
 
 **Expect:** `ok: the key … is revoked; its file and its names' TXT records are deleted`. Run again: `kept: there is no key …`. Then
 run [Take the reading away again](#take-the-reading-away-again-root-on-the-dns-server), so that the record goes and the name is free, and have
-the cluster administrator run [Take the right away](#take-the-right-away-cluster-administrator).
+the cluster administrator run [Take the right away](#take-the-right-away-cluster-administrator). A key handed to a vSphere Namespace has no right
+to take away: a user with **Can edit** on it deletes the key's Secret ([ACME-HARBOR.md step 12](ACME-HARBOR.md#12-go-back-to-harbors-own-certificate)
+does that for Harbor's).
 
 **If not:**
 - `FAILED: the TXT records … were not deleted`: `named` does not run, or does not accept the key: step 7.
