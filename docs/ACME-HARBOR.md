@@ -977,7 +977,7 @@ else
       echo "kept: the DNS key's Secret, which no Issuer names: set KEY_NAME to its name and run this block again"
     fi
   fi
-  if rm -rf "$ACME_DIR"; then echo "deleted: $ACME_DIR"; else echo "FAILED: $ACME_DIR was not deleted (see the error above)"; fi
+  if [ ! -e "$ACME_DIR" ]; then echo "nothing left: $ACME_DIR is already gone"; elif rm -rf "$ACME_DIR"; then echo "deleted: $ACME_DIR"; else echo "FAILED: $ACME_DIR was not deleted (see the error above)"; fi
 fi
 ```
 
@@ -1104,8 +1104,9 @@ if (-not $HARBOR_FQDN) {
       kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete secret acme-issuer-account --ignore-not-found
       if ($ISS -or $ACCT -or $CHECK) { "kept: the DNS key's Secret, which no Issuer names: set KEY_NAME to its name and run this block again" }
     }
+    $WAS = Test-Path -LiteralPath $ACME_DIR
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $ACME_DIR
-    if (Test-Path -LiteralPath $ACME_DIR) { "FAILED: $ACME_DIR was not deleted" } else { "deleted: $ACME_DIR" }
+    if (-not $WAS) { "nothing left: $ACME_DIR is already gone" } elseif (Test-Path -LiteralPath $ACME_DIR) { "FAILED: $ACME_DIR was not deleted" } else { "deleted: $ACME_DIR" }
   }
 }
 ```
@@ -1115,8 +1116,8 @@ if (-not $HARBOR_FQDN) {
 **Expect:** `ok: the certificate Harbor serves at <Harbor's name> is not from your ACME CA`,
 `certificate.cert-manager.io "harbor-acme" deleted`, `secret "harbor-acme-tls" deleted`, `issuer.cert-manager.io
 "acme-issuer" deleted`, `secret "acme-issuer-account" deleted` and `secret "supervisor-svc-harbor-…" deleted` (newer
-kubectl adds `from <Harbor's namespace> namespace`), then `deleted: …/acme`. On a second run: the `deleted:` line
-alone: the first run deleted everything, so nothing is left to do.
+kubectl adds `from <Harbor's namespace> namespace`), then `deleted: …/acme`. On a second run: `nothing left: …/acme is
+already gone` alone: the first run deleted everything.
 
 **If not:**
 - `FAILED: this openssl is …`: install OpenSSL 3 or later ([PREREQS.md](PREREQS.md)).
