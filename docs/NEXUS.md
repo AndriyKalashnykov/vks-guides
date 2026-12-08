@@ -1044,7 +1044,7 @@ elif ! mv -f "$NEXUS_CA.new" "$NEXUS_CA"; then
   rm -f "$NEXUS_CA.new"; echo "FAILED: $NEXUS_CA not replaced (see the error above)"
 else
   echo "saved $NEXUS_CA"
-  curl -fsS --connect-timeout 20 --cacert "$NEXUS_CA" -o /dev/null "https://${NEXUS_REGISTRY}/service/rest/v1/status/writable" \
+  curl -q -fsS --connect-timeout 20 --cacert "$NEXUS_CA" --capath /dev/null -o /dev/null "https://${NEXUS_REGISTRY}/service/rest/v1/status/writable" \
     && echo "Nexus answers at https://${NEXUS_REGISTRY}"
 fi
 ```

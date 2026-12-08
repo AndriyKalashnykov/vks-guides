@@ -1602,8 +1602,8 @@ if [ -z "$IP" ] || ! openssl x509 -noout -subject -in "$HOME/gitea-ca.pem.new"; 
 elif ! mv -f "$HOME/gitea-ca.pem.new" "$HOME/gitea-ca.pem"; then
   rm -f "$HOME/gitea-ca.pem.new"; echo "FAILED: $HOME/gitea-ca.pem not replaced (see the error above)"
 else
-  GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.sslCAInfo="$HOME/gitea-ca.pem" ls-remote "https://$IP/gitea-admin/hello.git"
-  P="$(curl -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" "https://$IP/gitea-admin/hello")"
+  GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.sslCAInfo="$HOME/gitea-ca.pem" -c http.sslCAPath=/dev/null ls-remote "https://$IP/gitea-admin/hello.git"
+  P="$(curl -q -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" --capath /dev/null "https://$IP/gitea-admin/hello")"
   U="$(printf '%s\n' "$P" | grep -o "https://$IP/gitea-admin/hello.git" | sort -u)"
   if [ -n "$U" ]; then printf '%s\n' "$U"; else echo "FAILED: the web page does not show the clone URL (see the error above)"; fi
 fi

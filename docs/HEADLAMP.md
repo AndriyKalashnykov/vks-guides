@@ -1344,7 +1344,7 @@ if ! B="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get secret headlamp
   echo "FAILED: no tls.crt read from Headlamp's certificate headlamp-tls-cert (see the error above, if any)"
 else
   for i in $(seq 12); do
-    H="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 --cacert "$CA" "https://${HEADLAMP_HOSTNAME}/")"
+    H="$(curl -q -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 --cacert "$CA" --capath /dev/null "https://${HEADLAMP_HOSTNAME}/")"
     if [ "$H" = 200 ]; then break; fi
     sleep 10
   done

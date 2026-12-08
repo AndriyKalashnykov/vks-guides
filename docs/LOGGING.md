@@ -118,7 +118,7 @@ if [ ! -s "$CA" ]; then
 elif ! openssl x509 -in "$CA" -noout -subject -fingerprint -sha256; then
   echo "FAILED: $CA is not a PEM certificate"
 else
-  H="$(curl -s --cacert "$CA" --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${LOGS_FQDN}:9543/api/v2/events")"
+  H="$(curl -q -s --cacert "$CA" --capath /dev/null --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${LOGS_FQDN}:9543/api/v2/events")"
   echo "Log Management at https://${LOGS_FQDN}:9543 with this CA: http=$H"
 fi
 ```
@@ -158,7 +158,7 @@ if (-not (Test-Path $CA)) {
 - `http=000` with `logs.example.test`: set `LOGS_FQDN`.
 - `http=000`: this machine cannot reach the name on port 9543, or Log Management's certificate
   was not signed by this CA or not issued for this name. Run
-  `curl -v --cacert <the CA file> https://<the name>:9543/api/v2/events` (Windows: `curl.exe`) and
+  `curl -q -v --cacert <the CA file> --capath /dev/null https://<the name>:9543/api/v2/events` (Windows: `curl.exe -v --cacert <the CA file> …`) and
   read the error; ask your administrator for the right CA, or a certificate issued for the name.
 
 ## 3. Write the values

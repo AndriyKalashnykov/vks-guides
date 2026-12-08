@@ -97,7 +97,7 @@ VKS_CLUSTER="my-app-cluster"
 SUPERVISOR_CONTEXT="supervisor"
 SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
 
-vks_fetch() { curl -sS --connect-timeout 20 --max-time 30 "$@"; }
+vks_fetch() { curl -q -sS --connect-timeout 20 --max-time 30 --capath /dev/null "$@"; }
 V="$(vks_fetch --cacert "$HOME/octopus-ca.pem" "https://$OCTOPUS_ADDRESS/api" | sed -n 's/.*"Version": *"\([^"]*\)".*/\1/p')"
 if [ -n "$V" ]; then echo "Octopus: $V"; else echo "FAILED: Octopus did not return its version"; fi
 echo "Nexus: $(vks_fetch --cacert "$HOME/nexus-ca.pem" -o /dev/null -w '%{http_code}' "https://$NEXUS_REGISTRY/service/rest/v1/status")"

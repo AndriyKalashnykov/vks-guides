@@ -1024,7 +1024,7 @@ KEYCLOAK_CA="$HOME/keycloak-ca.pem"
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "MISSING: jq (PREREQS.md)"
-elif J="$(curl -fsS --connect-timeout 20 --cacert "$KEYCLOAK_CA" "https://${KEYCLOAK_HOST}/realms/master/.well-known/openid-configuration")" \
+elif J="$(curl -q -fsS --connect-timeout 20 --cacert "$KEYCLOAK_CA" --capath /dev/null "https://${KEYCLOAK_HOST}/realms/master/.well-known/openid-configuration")" \
   && I="$(printf '%s' "$J" | jq -er .issuer)"; then
   echo "issuer: $I"
 else

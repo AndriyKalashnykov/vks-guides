@@ -120,7 +120,7 @@ elif [ -z "$HARBOR_FQDN" ] || [ ! -s "$HARBOR_DIR/harbor-ca.crt" ] || [ ! -r "$H
 elif ! NS="$(kubectl --kubeconfig "$VKS_KUBECONFIG" get namespace -o name)"; then
   echo "FAILED: cannot read the cluster (see the error above)"
 else
-  echo "Harbor ${HARBOR_FQDN}: $(curl -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${HARBOR_FQDN}/api/v2.0/ping")"
+  echo "Harbor ${HARBOR_FQDN}: $(curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --capath /dev/null --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${HARBOR_FQDN}/api/v2.0/ping")"
   for N in gitea gitlab gitlab-runner cicd-demo; do
     echo "namespace ${N}: $(printf '%s\n' "$NS" | grep -cx "namespace/$N")"
   done
