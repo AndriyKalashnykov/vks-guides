@@ -1993,7 +1993,7 @@ EOF
   done
   kubectl --kubeconfig "$VKS_KUBECONFIG" -n default delete pod harbor-pull-check --ignore-not-found >/dev/null
   case "${PUID:+made}:$M" in
-    :*)               echo "FAILED: the test pod was not made (see the error above)" ;;
+    :*)               echo "FAILED: cannot make or read the test pod (see the error above)" ;;
     "made:")          echo "NO ANSWER: the cluster reported no pull attempt in 90 seconds" ;;
     *"no such host"*) echo "DNS: the nodes cannot resolve $HARBOR_FQDN" ;;
     *"certificate is valid for"*|*"not valid for any names"*)
@@ -2054,7 +2054,7 @@ spec:
     $M = "$(kubectl --kubeconfig $VKS_KUBECONFIG -n default get events --field-selector "involvedObject.uid=$PUID,reason=Failed" -o 'jsonpath={.items[*].message}')"
   }
   kubectl --kubeconfig $VKS_KUBECONFIG -n default delete pod harbor-pull-check --ignore-not-found | Out-Null
-  if (-not $PUID) { "FAILED: the test pod was not made (see the error above)" } elseif (-not $M) { "NO ANSWER: the cluster reported no pull attempt in 90 seconds" } elseif ($M -like '*no such host*') { "DNS: the nodes cannot resolve $HARBOR_FQDN" } elseif ($M -like '*certificate is valid for*' -or $M -like '*not valid for any names*') {
+  if (-not $PUID) { "FAILED: cannot make or read the test pod (see the error above)" } elseif (-not $M) { "NO ANSWER: the cluster reported no pull attempt in 90 seconds" } elseif ($M -like '*no such host*') { "DNS: the nodes cannot resolve $HARBOR_FQDN" } elseif ($M -like '*certificate is valid for*' -or $M -like '*not valid for any names*') {
     "NAME: the certificate at $HARBOR_FQDN is not for that name"
   } elseif ($M -like '*unknown authority*') { "CA: the nodes do not trust the certificate of $HARBOR_FQDN" } elseif ($M -like '*x509*') { "OTHER: $M" } elseif ($M -like '*not found*' -or $M -like '*access denied*' -or $M -like '*nauthorized*' -or $M -like '*insufficient_scope*') {
     "OK: the nodes resolve $HARBOR_FQDN and trust its certificate"
@@ -2070,8 +2070,11 @@ spec:
 **If not:**
 - `FAILED: … is missing`: run step 4, or SUPERVISOR-LOGIN.md's
   [Get the VKS cluster's kubeconfig](SUPERVISOR-LOGIN.md#get-the-vks-clusters-kubeconfig).
-- `FAILED: the test pod was not made`: the cluster refused the pod, or the login in the VKS
-  kubeconfig has expired; the error above says which.
+- `FAILED: cannot make or read the test pod`: the cluster refused the pod, the login in the VKS
+  kubeconfig has expired, or the cluster did not answer (run it again); the error above says which.
+- `pod/harbor-pull-check unchanged` instead of `created`: the old test pod is still there and its
+  answer is old: delete it (`kubectl --kubeconfig <VKS kubeconfig> -n default delete pod
+  harbor-pull-check`) and run this again.
 - `DNS: …`: the DNS server the nodes use does not have the record (step 7).
 - `NAME: …`: the address answers with a certificate for another name: the DNS server the nodes
   use leads to another server (step 7's check uses your machine's DNS, not theirs), or Harbor's
@@ -2334,15 +2337,18 @@ certificate team may take days.
 
 - **Before the install:** run *Write the certificate into the file* below after step 4, then go
   on with step 5.
-- **On an installed Harbor:** this replaces Harbor's CA, and VKS may replace every node of every
-  VKS cluster on the Supervisor. A node gets its trusted CAs only when it is created, so VKS
-  (through Cluster API) makes a new node with the new CA and then deletes an old one, one node at
-  a time in each node pool. Until a node is replaced, it does not trust Harbor's new certificate:
-  from *Restart Harbor's web server* below until then, image pulls from Harbor on it fail with
-  `x509: certificate signed by unknown authority` (pods already running keep running). In a test
-  with one control-plane node and one or two workers per cluster, the replacement started 2 to 3
-  minutes after **FINISH** and ended after 7 to 9 minutes; a cluster with more nodes takes longer.
-  Do it in a maintenance window:
+- **On an installed Harbor:** this replaces Harbor's certificate (and its CA, if yours differs),
+  and VKS may replace every node of every VKS cluster on the Supervisor. VKS gives each node the
+  new CA by replacing it (it may update some nodes in place instead): through Cluster API it makes
+  a new node with the new CA and then deletes an old one, one node at a time in each node pool.
+  Until a node is updated, it does not trust Harbor's new certificate: from *Restart Harbor's web
+  server* below until then, image pulls from Harbor on it fail with `x509: certificate signed by
+  unknown authority` (pods already running keep running until their node is replaced). A new node
+  trusts only the new CA: run item 4 right after **FINISH**, or new nodes cannot pull either; for
+  the first minutes no node of a cluster can pull. In a test with one control-plane node and one or
+  two workers per cluster, the first new node came 15 seconds to 3 minutes after **FINISH**, and the
+  last old node was gone 9 to 12 minutes after it; a cluster with more nodes takes longer. Do it in
+  a maintenance window:
   1. Step 6 *Record the VKS cluster machines*.
   2. *Write the certificate into the file* below.
   3. In the vSphere Client, select the Supervisor, then **Configure** → **Supervisor Services** →
@@ -2353,7 +2359,10 @@ certificate team may take days.
   4. *Restart Harbor's web server* below.
   5. Step 8 until it shows every machine updated, then steps 9 and 11, then
      [IMAGE.md steps 1 and 2](IMAGE.md#1-get-harbors-ca) on every machine that pushes or pulls.
-     A step 11 run before step 8 ends shows `CA: …`.
+     Step 11 tests one node: run before step 8 ends, it shows `CA: …` on a node not yet replaced
+     and `OK: …` on a new one, while other nodes still cannot pull. If your new certificate is
+     signed by the same root CA as before, VKS may update no node: run step 11 instead of waiting
+     for step 8.
 
 To go back to Harbor's own certificate, set the three variables `HARBOR_TLS_CRT`,
 `HARBOR_TLS_KEY` and `HARBOR_CA_CRT` to `""` and do the same. Harbor
@@ -2628,7 +2637,7 @@ serving the old certificate until it restarts. This waits until Harbor has store
 certificate (a minute or less): yours, or Harbor's own if you went back. It then deletes Harbor's
 web server pod in Harbor's namespace on the Supervisor; the pod starts again by itself and serves
 the new one. It deletes the pods; a `rollout restart` does not work here: the service's controller
-(kapp) undoes it within seconds. Pushes and pulls fail while it restarts. You get the certificate's
+undoes it within a minute, while `rollout status` still reports success. Pushes and pulls fail while it restarts. You get the certificate's
 issuer, then Harbor's web server running again. Then do item 5.
 
 <details>
