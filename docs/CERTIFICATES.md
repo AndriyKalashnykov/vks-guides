@@ -17,7 +17,8 @@ app, and renews it. Words like *ACME*, *Issuer* and *intermediate CA* are in the
 | apps in a VKS cluster | **A. Your organization's ACME CA** (recommended; no guide yet) | no CA key is in the cluster; the DNS administrator decides, name by name, who gets a certificate (if your CA accepts only the dns-01 challenge) |
 | apps in every vSphere Namespace of a Supervisor that one team uses (single tenant), not in a VKS cluster | **B. The CA Cluster Issuer service**: [CA-CLUSTERISSUER.md](CA-CLUSTERISSUER.md) | one Supervisor service signs for all vSphere Namespaces; every user with **Can edit** or **Owner** on any of them gets any certificate they ask for |
 | apps that run in one vSphere Namespace, not in a VKS cluster | **C. A CA in the vSphere Namespace**: [CA-ISSUER-NAMESPACE.md](CA-ISSUER-NAMESPACE.md) | nothing to install; the CA key is readable by the users with **Can edit** or **Owner** on that namespace and the vSphere administrator |
-| Harbor | none of the three: [HARBOR.md step 13](HARBOR.md#13-use-your-organizations-certificate-optional) | Harbor takes certificate files from your certificate team |
+| Harbor | **A. Your organization's ACME CA**, with the Supervisor's cert-manager: [ACME-HARBOR.md](ACME-HARBOR.md) | no CA key is on the Supervisor; the DNS administrator grants Harbor's name to the DNS key of Harbor's namespace; after each renewal a vCenter administrator gives Harbor the new certificate |
+| Harbor, without an ACME CA | none of the three: [HARBOR.md step 13](HARBOR.md#13-use-your-organizations-certificate-optional) | Harbor takes certificate files from your certificate team |
 | the web page of ArgoCD | **A. Your organization's ACME CA**, with the Supervisor's cert-manager: [ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca) | no CA key is on the Supervisor; the DNS administrator grants the ArgoCD host name to the namespace's DNS key |
 | the web page of vCenter or the Supervisor | none of the three | not covered by these guides yet |
 
@@ -28,6 +29,7 @@ Secrets on the Supervisor, which an app in a VKS cluster does not see.
 ArgoCD's web page uses option A with the Supervisor's cert-manager instead of the add-on:
 [ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca).
 The whole order of work, from your CA and DNS zone to ArgoCD: [ACME-ARGOCD.md](ACME-ARGOCD.md).
+Harbor uses option A the same way, in its own namespace on the Supervisor: [ACME-HARBOR.md](ACME-HARBOR.md).
 
 For Keycloak, Nexus, Gitea and Octopus you need no option: [KEYCLOAK-VKS.md](KEYCLOAK-VKS.md),
 [NEXUS.md](NEXUS.md), [GITEA.md](GITEA.md) (its optional HTTPS step) and [OCTOPUS.md](OCTOPUS.md)
@@ -36,7 +38,7 @@ them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/certificates/which-certificate-dark.svg">
-  <img src="img/certificates/which-certificate-light.svg" width="1200" alt="A chart for vCenter administrators that picks the way to get certificates for apps. Find the row of the place your app runs in. A, recommended, no guide yet: apps in a VKS cluster use your organization's ACME CA; each app namespace has a DNS key and gets only the names the DNS administrator granted to that key, if your CA accepts only the dns-01 challenge; the CA key is on the CA server, never in the cluster; you run an ACME CA, a DNS server that takes signed updates and the cert-manager add-on. ArgoCD's web page also uses option A, with the Supervisor's cert-manager. B, single tenant only: apps in every vSphere Namespace of a Supervisor, not in VKS clusters, use the CA Cluster Issuer service; every Can edit or Owner user of any vSphere Namespace gets any name they ask for, and only clients refuse a name outside the zone; the CA key is on the Supervisor and in vCenter's record of the service; you run one Supervisor service, and the key of your root CA is kept offline. C, one vSphere Namespace: apps that run in it, not in VKS clusters, use a CA in that namespace; every Can edit or Owner user there gets any name they ask for, and only clients refuse a name outside the zone; the CA key is in a Secret that they and the vSphere administrator can read and Can view users cannot; nothing is installed, and the key of your root CA is kept offline. Harbor, vCenter and the Supervisor use none of the three; Harbor takes certificate files from your certificate team, vCenter and the Supervisor are not covered by these guides yet. A band shows the order of trust: the root CA, whose key is kept off every server, signs the intermediate CA, which signs the app's certificate. Three boxes say: trust the root CA on each client, never the intermediate CA; only clients can check the limits of the intermediate CA, cert-manager does not; expect no way to take a certificate back, so it works until it ends. Footnotes say who can read the DNS keys of option A, that a refused request can hold up others, and which clients were tested.">
+  <img src="img/certificates/which-certificate-light.svg" width="1200" alt="A chart for vCenter administrators that picks the way to get certificates for apps. Find the row of the place your app runs in. A, recommended, no guide yet: apps in a VKS cluster use your organization's ACME CA; each app namespace has a DNS key and gets only the names the DNS administrator granted to that key, if your CA accepts only the dns-01 challenge; the CA key is on the CA server, never in the cluster; you run an ACME CA, a DNS server that takes signed updates and the cert-manager add-on. ArgoCD's web page and Harbor also use option A, with the Supervisor's cert-manager. B, single tenant only: apps in every vSphere Namespace of a Supervisor, not in VKS clusters, use the CA Cluster Issuer service; every Can edit or Owner user of any vSphere Namespace gets any name they ask for, and only clients refuse a name outside the zone; the CA key is on the Supervisor and in vCenter's record of the service; you run one Supervisor service, and the key of your root CA is kept offline. C, one vSphere Namespace: apps that run in it, not in VKS clusters, use a CA in that namespace; every Can edit or Owner user there gets any name they ask for, and only clients refuse a name outside the zone; the CA key is in a Secret that they and the vSphere administrator can read and Can view users cannot; nothing is installed, and the key of your root CA is kept offline. Harbor without an ACME CA, vCenter and the Supervisor use none of the three; Harbor then takes certificate files from your certificate team, vCenter and the Supervisor are not covered by these guides yet. A band shows the order of trust: the root CA, whose key is kept off every server, signs the intermediate CA, which signs the app's certificate. Three boxes say: trust the root CA on each client, never the intermediate CA; only clients can check the limits of the intermediate CA, cert-manager does not; expect no way to take a certificate back, so it works until it ends. Footnotes say who can read the DNS keys of option A, that a refused request can hold up others, and which clients were tested.">
 </picture>
 
 ## Compare the options
@@ -92,7 +94,8 @@ What you accept:
   cluster, which includes **Can edit** and **Owner** users of its vSphere Namespace and tools such
   as ArgoCD. ArgoCD's own DNS key is a Secret of the vSphere Namespace that runs ArgoCD: its
   **Can edit** and **Owner** users and the vSphere administrator can read it, **Can view** users
-  cannot;
+  cannot. Harbor's is a Secret of Harbor's namespace on the Supervisor (`svc-harbor-…`), which the
+  vCenter administrators can read;
 - on upstream cert-manager (the add-on was not tested), a request that stays refused holds up that
   name in the whole cluster until someone releases it, and 60 such requests hold up every ACME
   request in the cluster;
@@ -177,7 +180,8 @@ the zone. A copied key works until the intermediate CA ends. Steps:
   `CA_FILE` set to the root CA's certificate.
 - **A renewed certificate.** cert-manager writes it to the same Secret. An app that reads the
   Secret only when it starts must be restarted. ArgoCD does not take a renewed certificate by
-  itself: [ARGOCD.md step 12.5](ARGOCD.md#125-renewal) after each renewal.
+  itself: [ARGOCD.md step 12.5](ARGOCD.md#125-renewal) after each renewal. Harbor does not either:
+  [ACME-HARBOR.md step 11](ACME-HARBOR.md#11-renewal) after each renewal.
 
 ## References
 
