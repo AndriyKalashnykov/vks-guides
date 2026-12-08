@@ -12,6 +12,7 @@ promoted through dev, test and prod, needs none of the other guides here except 
 | guide | what it is |
 |---|---|
 | [Create a VKS cluster and deploy an app with ArgoCD](ARGOCD.md) | the ArgoCD Service, a VKS cluster made from Git, and a test app ArgoCD keeps in sync |
+| [Trusted certificates for ArgoCD from your own ACME CA, end to end](ACME-ARGOCD.md) | the order of work, by role, from your ACME CA and DNS zone to ArgoCD's web page serving a certificate your clients trust, with links to each step and the values that must match |
 | [Run Nexus Repository in a VKS cluster](NEXUS.md) | Nexus Repository Community Edition with PostgreSQL in a VKS cluster: a Docker registry on one HTTPS address, with a push user and a pull user, that VKS clusters pull from |
 | [Run Gitea in a VKS cluster](GITEA.md) | a self-hosted Git server with a web page, in one pod of a VKS cluster, that other machines such as ArgoCD can clone from |
 | [Run Tekton in a VKS cluster](TEKTON.md) | a CI/CD engine that runs each build step as a pod, with a sample pipeline started by an HTTP request |
