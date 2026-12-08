@@ -181,7 +181,7 @@ if ($LASTEXITCODE -eq 0 -and (Test-Path $NEW)) {
 your organization's CA, HARBOR.md step 13) and a `sha256 Fingerprint=` line.
 
 **If not:** the fingerprints differ: delete `<HARBOR_FQDN>-ca.crt.new`. Right after Harbor's CA changed,
-Harbor may hand out its previous CA for up to a minute: run the block again a minute later; if the fingerprints
+Harbor may hand out its previous CA for a while: run the block again two minutes later; if the fingerprints
 still differ, stop: this is not your Harbor's CA. `FAILED: …`: check the name (HARBOR.md step 7, *Check the DNS record*); if the name
 is right and Harbor runs your organization's certificate without its CA (given outside HARBOR.md
 step 13, which requires the CA), it publishes no CA: get the root CA from your certificate team and save it

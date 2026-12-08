@@ -754,9 +754,10 @@ and cert-manager renews Harbor's by itself while the CA and the DNS server answe
 of its life have passed, after about 20 days. Harbor does not take the renewed certificate: about every 20
 days, within about 10 days of the renewal (before the old one ends), the **vCenter administrator** runs step 7
 again, then step 8 without its rename: HARBOR.md step 13's items 1 to 4. Each restart is a short gap in pushes
-and pulls. Harbor's CA, your root CA, stays the same, so VKS replaces no node: after the restart, run HARBOR.md
-step 11, not step 8's wait. After your intermediate CA is replaced
-([ACME-CA.md step 9](ACME-CA.md#9-replace-the-intermediate-ca-before-it-ends)), run HARBOR.md step 8 as well.
+and pulls. Harbor's CA, your root CA, stays the same, and in a test VKS replaced no node: after the restart, run
+HARBOR.md step 11, not step 8's wait. Also after your intermediate CA is replaced
+([ACME-CA.md step 9](ACME-CA.md#9-replace-the-intermediate-ca-before-it-ends)) the root stays: run step 11, and
+HARBOR.md step 8 only if step 11 fails.
 <!-- MEASURED 2026-12-08: renewal with the same intermediate and root CA replaced no machine in 30 minutes
 (1 control plane + 1 worker); machine-agent-conf and the registry CA annotation unchanged; step 11 OK at +5 and
 +30 min. A renewal across an intermediate CA change is not measured. -->
