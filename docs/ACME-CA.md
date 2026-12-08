@@ -90,7 +90,7 @@ The connections this guide needs, for a firewall (all TCP, besides DNS, which is
 | your machine (laptop or jump box) | your machine (the CA's server) | 22 | this guide |
 | your machine (the CA's server) | your distribution's package servers | 443 or 80 | the tools above |
 | your machine (the CA's server) | `github.com`, `release-assets.githubusercontent.com` | 443 | step-ca and step (step 3) |
-| the cluster's nodes (cert-manager) | your machine (the CA's server) | 443 | ACME |
+| the cluster's nodes; for a vSphere Namespace, the Supervisor control plane (its workload-network addresses; with NSX, the Supervisor's egress address: the vSphere administrator supplies them) (cert-manager) | your machine (the CA's server) | 443 | ACME |
 | your machine (laptop or jump box) | your machine (the CA's server) | 443 | the CA administrators' checks |
 | your machine (the CA's server) | your machine (the DNS server) | 53 | reading the TXT record, step 1's check |
 | your machine (the CA's server) | the DNS servers it asks | 53 | the CA's own name (steps 1 and 6) |
@@ -507,7 +507,7 @@ extension, `CA:TRUE`, any attribute) is refused, as is one that is not the reque
 (`serverAuth`), only for names under `ZONE`, no IP address, no URI, no e-mail address, no further CA (`pathlen:0`). It writes the certificate
 and keeps a copy in `signed` on both media, so that the same key is never signed twice, whichever medium you use: a copied key would get a longer
 life. You then have `intermediate.crt` to carry back with `root.crt`. Set `ZONE`, `ROOT_DIR` and `COPY_DIR` to the two media's folders, `CSR_FILE`,
-`OUT_FILE`, and `REQUEST_SHA256` to the value you were told.
+`OUT_FILE` (by default next to `root.crt`, in the folder of *Make the root CA*), and `REQUEST_SHA256` to the value you were told.
 
 <details>
 <summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
@@ -517,7 +517,7 @@ ZONE="k8s.example.com"
 ROOT_DIR="/media/one"
 COPY_DIR="/media/two"
 CSR_FILE="$HOME/intermediate.csr"
-OUT_FILE="$HOME/intermediate.crt"
+OUT_FILE="$HOME/vks-acme-ca/intermediate.crt"
 REQUEST_SHA256=""
 DAYS="90"
 
@@ -558,6 +558,8 @@ elif [ "$(vks_has "$ROOT_DIR/root.crt")" != "$(vks_limits 1)" ]; then
   echo "FAILED: the root CA in $ROOT_DIR does not have the limits of this guide for the zone $ZONE"
 elif ! openssl x509 -in "$ROOT_DIR/root.crt" -noout -checkend "$((DAYS * 86400 + 86400))" >/dev/null; then
   echo "FAILED: the root CA ends before an intermediate CA of $DAYS days"
+elif [ ! -d "${OUT_FILE%/*}" ]; then
+  echo "FAILED: the folder of $OUT_FILE is not there: set OUT_FILE to a file in a folder you have; nothing was signed"
 elif [ -e "$OUT_FILE" ]; then
   echo "FAILED: $OUT_FILE is there already; it was not replaced"
 elif ! vks_whole "$KEPT" || ! vks_whole "$KEPT_COPY"; then
@@ -609,7 +611,9 @@ two `IP:` lines, and `ok: … is the intermediate CA`. A request that was signed
   takes two partitions of one stick for two media).
 - `FAILED: COPY_DIR must be …`: plug in the other medium; if it is lost, make a new one first ([Replace a lost medium](#replace-a-lost-medium)), which
   also copies the records.
-- `FAILED: … is there already; it was not replaced`: move that file away, or set `OUT_FILE` to a new one.
+- `FAILED: … is there already; it was not replaced`: move that file away (for step 9, the intermediate CA of an earlier time), or set `OUT_FILE`
+  to a new one.
+- `FAILED: the folder of … is not there`: set `OUT_FILE` to a file in a folder you have.
 - `FAILED: a record of this request is damaged`: a file that does not hold the key of its name, for example of a medium that was pulled out while it
   was written. Remove that file only if the other medium has a good record of the same name; then run the block again, which copies it. If neither is
   good: a new request and a new key.
@@ -623,13 +627,13 @@ two `IP:` lines, and `ok: … is the intermediate CA`. A request that was signed
 
 Run this on your machine (laptop or jump box) when you have `root.crt` and `intermediate.crt` from the root CA's owner, for step 4 and again for step 9:
 it copies them (for step 9 `intermediate.crt` is enough) to the folder of a user that may log in to the CA server (not root) and replaces files of the same name there. Nothing is checked yet. You then have the files for the next block.
-Set `CA_SERVER` as above, `FROM_DIR` to the folder with the two files, and `TO_DIR` to that user's home folder. On Windows, run it in WSL.
+Set `CA_SERVER` as above, `FROM_DIR` to the folder that holds `root.crt` and `intermediate.crt` (the folder of *Make the root CA*), and `TO_DIR` to that user's home folder. On Windows, run it in WSL.
 
 **Linux, macOS, WSL (bash or zsh):**
 
 ```sh
 CA_SERVER="admin@192.0.2.10"
-FROM_DIR="$HOME"
+FROM_DIR="$HOME/vks-acme-ca"
 TO_DIR="/home/admin"
 
 if [ ! -s "$FROM_DIR/intermediate.crt" ]; then
@@ -1345,8 +1349,35 @@ fi
 - `FAILED: … was not refused`, `… offers another proof`, or `… another provisioner or proof`: step-ca runs other settings than the file: run
   *Check ca.json*, then step 5.
 
-Also make sure that the CA's remote administration is off: `https://ca.k8s.example.com/admin/admins` must answer 404 while
-`https://ca.k8s.example.com/health` answers 200; this page has no block yet for that check.
+Then run this, also as root on the CA server, so that nobody changes the CA's settings over the network: it checks that the CA's remote
+administration is off. It asks the CA for `/admin/admins`, which must answer 404, and for `/health`, which must answer 200, and changes
+nothing. Set `CA_NAME` as in step 4.
+
+**Root shell on the CA server (bash or zsh):**
+
+```sh
+CA_NAME="ca.k8s.example.com"
+ROOT_CRT="/etc/step-ca/certs/root_ca.crt"
+
+if ! command -v curl >/dev/null 2>&1; then
+  echo "MISSING: curl (PREREQS.md)"
+else
+  ADMIN="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 20 --max-time 60 --cacert "$ROOT_CRT" --capath /dev/null "https://$CA_NAME/admin/admins" </dev/null)"
+  HEALTH="$(curl -sS -o /dev/null -w '%{http_code}' --connect-timeout 20 --max-time 60 --cacert "$ROOT_CRT" --capath /dev/null "https://$CA_NAME/health" </dev/null)"
+  if [ "$ADMIN" = 404 ] && [ "$HEALTH" = 200 ]; then
+    echo "ok: remote administration is off (/admin/admins 404, /health 200)"
+  else
+    echo "FAILED: /admin/admins answered ${ADMIN:-nothing} (want 404), /health ${HEALTH:-nothing} (want 200)"
+  fi
+fi
+```
+
+**Expect:** `ok: remote administration is off (/admin/admins 404, /health 200)`.
+
+**If not:**
+- `/health` not `200` (`000`: no answer, with curl's error above): read `journalctl -u step-ca`.
+- `/admin/admins` not `404`: remote administration is on: run *Check ca.json* (it names `enableAdmin` as not in the guide), correct the file,
+  then step 5.
 
 ## 7. Give the cluster administrators what they need
 

@@ -70,8 +70,8 @@ The steps:
 - a distribution that offers bind 9.18 or later. Prefer 9.20: ISC has ended 9.18, so use it only while your distribution updates it. Either
   must hold the fix of [CVE-2026-94300](https://kb.isc.org/docs/cve-2026-94300): bind 9.20.30 or 9.21.27 or later, or a package that your
   distribution says is fixed ([Ubuntu](https://ubuntu.com/security/CVE-2026-94300), [Debian](https://security-tracker.debian.org/tracker/CVE-2026-94300)).
-  On 2026-12-01 Debian 12's is not fixed; Debian 13's is. Step 1's block does not check this: a distribution's fixed package shows an older
-  upstream number. The
+  On 2026-12-01 Debian 12's is not fixed; Debian 13's is. Step 1's block does not check this (a distribution's fixed package shows an older
+  upstream number): its **Expect** has the check. The
   blocks use apt and the paths of Debian's and Ubuntu's packages. Not for AlmaLinux 9's default bind (9.16), Photon OS 5 (it has no bind
   package) or Windows DNS Server;
 - a zone for this CA alone, in this guide `k8s.example.com`: no other option's CA uses it, a zone above it or one inside it
@@ -91,8 +91,8 @@ The connections this guide needs, for a firewall (all TCP, besides DNS, which is
 | from | to | port | for |
 |---|---|---|---|
 | your machine (laptop or jump box) | your machine (the DNS server) | 22 | this guide; step 6 reads the key |
-| your machine (the DNS server) | your distribution's package servers | 443 or 80 | bind (step 1) |
-| the cluster's nodes, or the Supervisor for a vSphere Namespace (cert-manager) | your machine (the DNS server) | 53 | writing, checking and removing the TXT record |
+| your machine (the DNS server) | your distribution's package and changelog servers | 443 or 80 | bind and its changelog (step 1) |
+| the cluster's nodes; for a vSphere Namespace, the Supervisor control plane (its workload-network addresses; with NSX, the Supervisor's egress address: the vSphere administrator supplies them) (cert-manager) | your machine (the DNS server) | 53 | writing (DNS UPDATE), checking and removing the TXT record |
 | the DNS servers your clusters and users ask | your machine (the DNS server) | 53 | the zone's names |
 | your machine (the DNS server) | your NTP servers | 123 | the clock |
 | your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (step 6) |
@@ -200,7 +200,8 @@ fi
 
 </details>
 
-**Expect:** `ok: BIND 9.20.… , stopped until step 3`.
+**Expect:** `ok: BIND 9.20.… , stopped until step 3`. Then `apt-get changelog bind9 2>/dev/null | grep -F CVE-2026-94300` prints a line that
+names the fix.
 
 **If not:**
 - `FAILED: named runs …`, `FAILED: bind is on this server already` or `FAILED: step 2 is done …`, in this order:
@@ -220,6 +221,9 @@ fi
 - `FAILED: named is not disabled`: read the error above it and run the block again; `named` cannot start until it says `ok`.
 - `FAILED: … was not removed …` or `… did not read its files again …`: do what the line says. Steps 2 and 3 refuse while the drop-in is there.
 - `FAILED: this guide needs bind 9.18 or later`: use a distribution that has it, and [give step 1 up](#give-step-1-up) here.
+- The changelog check prints nothing: `apt-get changelog bind9 | head -3` shows whether the changelog arrives; if it does, this bind lacks the
+  fix of CVE-2026-94300: do not start it (step 3) until `apt-get install --only-upgrade bind9` brings a fixed package, or use a distribution
+  that has one and [give step 1 up](#give-step-1-up) here.
 - To give up, before step 2: [Give step 1 up](#give-step-1-up).
 
 ### Give step 1 up
@@ -492,16 +496,87 @@ Ask whoever runs the DNS that holds `example.com` for that list of names, and ch
 List one DNS server for the zone only. cert-manager asks every DNS server that the zone names before it lets the CA look: a second one that
 could not be reached held a request until it was taken out of the zone.
 
-An app's name needs its address record in this zone too, for its users. Never edit the zone file while `named` runs: run
-`rndc freeze k8s.example.com`, edit the file and raise its serial, then run `rndc thaw k8s.example.com`. A terminal closed before the thaw
-leaves the zone frozen, and no key can write to it: run `rndc thaw k8s.example.com`.
+An app's name needs its address record in this zone too, for its users: [Add an address record](#add-an-address-record) writes it.
 
 **Expect:** on a machine that uses your DNS, `dig k8s.example.com SOA` answers `ns.k8s.example.com.`, and a name that is not there answers
 `NXDOMAIN`. `dig` is in the package `bind9-dnsutils`, which step 1 installs on the server; on a machine without it ask with
 `nslookup -type=SOA k8s.example.com`.
 
 **If not:** where cert-manager later says `Could not find the SOA record`, your clusters' DNS does not find the zone: correct the delegation or
-the forwarding.
+the forwarding. For a vSphere Namespace that check comes only at [ARGOCD.md 12.2](ARGOCD.md#122-request-the-certificate): a Certificate that
+does not get `Ready` (its **If not**). The Supervisor asks the DNS servers set for its workload network; the vSphere administrator sees them in
+the vSphere Client: **Workload Management** → **Supervisors** → *the Supervisor* → **Configure** → **Network**.
+
+### Add an address record
+
+Run this for each app's host name once the app has its address (for ArgoCD, the address [ARGOCD.md 12.4](ARGOCD.md#124-give-argocd-the-certificate)
+prints): users find the app by that name. The zone file must not be edited while `named` runs, so the block freezes the zone and waits until
+`named` has written the file, up to 30 seconds. It then makes a copy with the serial raised and the record `<HOST>.<ZONE>` pointing to `ADDRESS`
+(in place of an address record of that name), checks the copy, writes it into the zone file (which keeps the file's owner and mode), and
+thaws the zone, also after an error. While the zone is frozen no key can write to it. A name that has `ADDRESS` already is kept. Set `ZONE` as
+in step 2, `HOST` to the name under the zone and `ADDRESS` to the app's address.
+
+<details>
+<summary><b>Root shell on the DNS server (bash or zsh)</b></summary>
+
+```sh
+ZONE="k8s.example.com"
+HOST="argocd"
+ADDRESS="192.0.2.30"
+ZONE_DIR="/var/lib/bind"
+
+Z="$ZONE_DIR/$ZONE.zone"
+NAME="$HOST.$ZONE."
+C=""
+vks_dump() { named-checkzone -D -o - "$ZONE" "$1" 2>/dev/null; }
+if [ "$(id -u)" != 0 ]; then
+  echo "FAILED: not root: run sudo -i first"
+elif ! printf '%s\n' "$HOST" | grep -Ex '[a-z0-9]([a-z0-9-]*[a-z0-9])?' >/dev/null || ! printf '%s\n' "$ADDRESS" | grep -Ex '([0-9]{1,3}[.]){3}[0-9]{1,3}' >/dev/null; then
+  echo "FAILED: HOST is not one label of a-z, 0-9 and -, or ADDRESS is not an IPv4 address; nothing was changed"
+elif [ ! -f "$Z" ]; then
+  echo "FAILED: $Z is not there (step 3); nothing was changed"
+elif ! rndc freeze "$ZONE"; then
+  echo "FAILED: rndc freeze $ZONE did not work (read the error above); nothing was changed"
+else
+  SERIAL=""; i=0
+  while [ "$i" -lt 30 ]; do
+    i=$((i+1))
+    SERIAL="$(rndc zonestatus "$ZONE" | sed -n 's/^serial: //p')"
+    HAVE="$(vks_dump "$Z" | awk '$4 == "SOA" {print $7; exit}')"
+    if [ "$SERIAL" = "$HAVE" ] && printf '%s\n' "$SERIAL" | grep -Ex '[0-9]{1,10}' >/dev/null; then break; fi
+    SERIAL=""; sleep 1
+  done
+  OLD="$(vks_dump "$Z" | awk -v n="$NAME" '$1 == n && $4 == "A" {print $5}')"
+  if [ -z "$SERIAL" ]; then
+    echo "FAILED: the zone file did not reach the serial that named serves in 30 seconds; nothing was changed"
+  elif [ "$OLD" = "$ADDRESS" ]; then
+    echo "kept: $NAME has the address $ADDRESS already"
+  elif ! C="$(mktemp "$Z.XXXXXX")" || ! vks_dump "$Z" | awk -v n="$NAME" -v s="$((SERIAL + 1))" '$1 == n && $4 == "A" {next} $4 == "SOA" {$7 = s} {print}' > "$C" \
+      || ! printf '%s 60 IN A %s\n' "$NAME" "$ADDRESS" >> "$C" || ! named-checkzone "$ZONE" "$C"; then
+    echo "FAILED: the new zone was not made (read the error above); nothing was changed"
+  elif ! cat "$C" > "$Z"; then
+    echo "FAILED: $Z was not written (read the error above): run named-checkzone $ZONE $Z"
+  else
+    echo "ok: $NAME is $ADDRESS, serial $((SERIAL + 1))"
+  fi
+  if [ -n "$C" ]; then rm -f "$C"; fi
+  rndc thaw "$ZONE" || echo "FAILED: rndc thaw $ZONE did not work: run it again; until then no key can write to the zone"
+fi
+```
+
+</details>
+
+<!-- NOT RUN as a block; its steps MEASURED in the end-user run on the lab (2026-12-08): rndc freeze returned before named rewrote the file; cat into the file kept bind:bind, sed -i or mv made it root-owned -->
+**Expect:** `zone k8s.example.com/IN: loaded serial …`, `OK`, `ok: argocd.k8s.example.com. is 192.0.2.30, serial …` and `rndc thaw`'s
+line about the reload and thaw. Then `dig +short @192.0.2.10 argocd.k8s.example.com A` prints
+`192.0.2.30`. Run again: `kept: …`. Then run [step 7](#7-check-the-zone-and-the-keys).
+
+**If not:**
+- `FAILED: … did not reach the serial …`: run the block again; it thawed the zone.
+- `FAILED: the new zone was not made`: read the error above it; the zone file was not changed.
+- `FAILED: … was not written`: `named-checkzone` names what is wrong in the file; correct it with the zone frozen (`rndc freeze
+  k8s.example.com`, then `rndc thaw k8s.example.com`).
+- A terminal closed while the block ran: the zone may be frozen, and no key can write to it: run `rndc thaw k8s.example.com`.
 
 ## 4. Make one DNS key for each app namespace
 
@@ -519,7 +594,7 @@ administrator's `kubectl --kubeconfig <admin file> config view --minify -o 'json
 For a vSphere Namespace on the Supervisor ([ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca)), set `VSPHERE_NAMESPACE`
 and `APP_NAMESPACE` both to that vSphere Namespace, `VKS_CLUSTER` to `supervisor` and `KEY_NAME` to `supervisor-<that vSphere Namespace>`.
 `VKS_API` is what the namespace's user sends you: the output of `kubectl --kubeconfig <Supervisor kubeconfig> config view --minify -o
-'jsonpath={.clusters[0].cluster.server}'`, without `https://` (such as `192.0.2.20:443`).
+'jsonpath={.clusters[0].cluster.server}'`, without `https://` (such as `192.0.2.50:443`).
 <!-- MEASURED 2026-12-07 (lab, acme-e2e probe): the Supervisor kubeconfig's server is https://<address>:443, with the port -->
 
 <details>
@@ -1468,7 +1543,6 @@ $BIND_DIR = "/etc/bind"
 
 </details>
 
-<!-- NOT RUN -->
 **Expect:** `secret/supervisor-my-namespace`, then `ok: the Secret supervisor-my-namespace in my-namespace holds the key (44 characters)`. Run
 again: `kept: the Secret … holds the key already`. With `REPLACE="yes"` after *Change a key*: `secret/supervisor-my-namespace`, then the
 same `ok:` line. Then tell the namespace's user the DNS server's address, the key's name, which is also the Secret's, and the granted name.

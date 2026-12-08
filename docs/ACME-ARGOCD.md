@@ -56,15 +56,19 @@ Do the items in this order: each one needs what the items before it made.
 2. **DNS administrator, with whoever runs your organization's DNS: delegate the zone.** Delegating
    sends every question about a name in the zone to your new DNS server; forwarding does the same per DNS
    server. Do [Delegate the zone](ACME-DNS.md#delegate-the-zone). The Supervisor must find the zone
-   through its own DNS servers: its cert-manager asks them for the zone's name server, and 12.2 below
-   stops with `Could not find the SOA record` without it.
+   through its own DNS servers, the ones set for its workload network (the vSphere administrator sees
+   them in the vSphere Client: **Workload Management** → **Supervisors** → *your Supervisor* →
+   **Configure** → **Network**): its cert-manager asks them for the zone's name server. Nothing checks
+   this from the Supervisor before item 11: there, a Certificate that does not get `Ready` and
+   `Could not find the SOA record` mean the Supervisor does not find the zone (12.2's **If not**).
 3. **CA administrator, and the root CA's owner for step 2: build the CA.** The CA signs only names that
    cert-manager proved in the zone, and the root CA's key stays offline. Run
    [ACME-CA.md step 1](ACME-CA.md#1-check-the-server),
    [step 2](ACME-CA.md#2-make-the-root-ca-and-the-intermediate-ca),
    [step 3](ACME-CA.md#3-install-step-ca),
    [step 4](ACME-CA.md#4-put-the-intermediate-ca-and-cajson-in-place),
-   [step 5](ACME-CA.md#5-start-step-ca) and [step 6](ACME-CA.md#6-check-the-ca).
+   step 6's [*Check ca.json*](ACME-CA.md#check-cajson), [step 5](ACME-CA.md#5-start-step-ca), then
+   step 6's [*Check what the CA refuses*](ACME-CA.md#check-what-the-ca-refuses).
 4. **CA administrator: hand over the CA's address and the root CA.** The vSphere Namespace user needs
    both to make the Issuer. Do [ACME-CA.md step 7](ACME-CA.md#7-give-the-cluster-administrators-what-they-need):
    send the ACME directory address, the one address of the CA that cert-manager starts from
@@ -72,7 +76,7 @@ Do the items in this order: each one needs what the items before it made.
 5. **vSphere Namespace user: send the DNS administrator what the key needs.** The DNS key is made for one
    vSphere Namespace on one Supervisor, and granted one host name. Send the vSphere Namespace's name; the
    Supervisor's address, which `kubectl --kubeconfig <Supervisor kubeconfig> config view --minify -o
-   'jsonpath={.clusters[0].cluster.server}'` prints, without `https://` (such as `192.0.2.20:443`); and ArgoCD's host name. You pick the host name, one label under the zone (such as
+   'jsonpath={.clusters[0].cluster.server}'` prints, without `https://` (such as `192.0.2.50:443`); and ArgoCD's host name. You pick the host name, one label under the zone (such as
    `argocd.k8s.example.com`); the DNS administrator agrees to it, since each name belongs to one key.
 6. **DNS administrator: make a DNS key for the vSphere Namespace that runs ArgoCD.** One key per
    namespace keeps one namespace from proving another's names. Run
@@ -86,10 +90,15 @@ Do the items in this order: each one needs what the items before it made.
 8. **DNS administrator: hand the key over.** cert-manager reads
    the key from the Secret `KEY_NAME` in the vSphere Namespace that runs ArgoCD, under `secret`: the 44
    characters between the quotes on the `secret` line of `/etc/bind/acme/keys/<KEY_NAME>.conf`, with no
-   newline. Run [Let your login read the key](ACME-DNS.md#let-your-login-read-the-key-root-on-the-dns-server)
+   newline. The DNS administrator works from their own machine, with kubectl, the Supervisor login, and
+   ssh to the DNS server as `DNS_USER` with a key, and needs **Can edit** on that vSphere Namespace (a
+   vCenter administrator grants it, as in [ADMIN-GRANT-ACCESS.md step
+   1](ADMIN-GRANT-ACCESS.md#1-give-the-person-a-role-on-the-vsphere-namespace-vcenter-administrator), with
+   **Can edit**). On that machine, first run `ssh <DNS_USER>@<DNS server> true` until it asks nothing; at
+   the first question, compare the key with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the DNS
+   server. Then run [Let your login read the key](ACME-DNS.md#let-your-login-read-the-key-root-on-the-dns-server)
    (root on the DNS server), then [Hand the key to a vSphere Namespace
-   (Supervisor)](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor) (the DNS administrator, with
-   that login and **Can edit** on that vSphere Namespace), then [Take the reading away
+   (Supervisor)](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor) (on your own machine), then [Take the reading away
    again](ACME-DNS.md#take-the-reading-away-again-root-on-the-dns-server). Its **Can edit** and **Owner**
    users and the vSphere administrator can read the key
    ([CERTIFICATES.md, option A](CERTIFICATES.md#a-your-organizations-acme-ca-recommended)). Then tell the
@@ -117,8 +126,9 @@ Do the items in this order: each one needs what the items before it made.
     one. Its `ok:` line proves the certificate with your root CA; a browser opens the page only after
     items 14 and 15.
 14. **DNS administrator: point the host name to ArgoCD.** Browsers find ArgoCD by its host name, so the
-    zone needs an address record for it: the address 12.4 prints. *Delegate the zone*
-    ([ACME-DNS.md](ACME-DNS.md#delegate-the-zone)) says how to edit the zone while bind runs.
+    zone needs an address record for it: the address 12.4 prints. Run [ACME-DNS.md, Add an address
+    record](ACME-DNS.md#add-an-address-record) with `HOST` set to the first label of the host name and
+    `ADDRESS` to that address.
 15. **Everyone whose browser opens ArgoCD: trust the root CA, once per machine.** Do [ACME-CA.md
     step 8](ACME-CA.md#8-trust-the-root-ca-on-the-clients): it sends you to [USER-IDP-LOGIN.md step
     2](USER-IDP-LOGIN.md#2-trust-the-cas-once-on-the-machine-whose-browser-you-sign-in-with), run with
@@ -156,12 +166,12 @@ that does not name it. The examples are those of ACME-DNS.md, ACME-CA.md and ARG
 
 cert-manager renews ArgoCD's certificate by itself while the CA and the DNS server answer: by default
 when two thirds of its life have passed, so after about 20 days for the 30-day certificates of
-[ACME-CA.md](ACME-CA.md). ArgoCD does not take a renewed certificate by itself: it keeps serving the old
-one, also once that has ended, and browsers then refuse it; only 12.5 changes that. So after each
-renewal, within about 10 days, the **vSphere Namespace user** runs [ARGOCD.md
-12.5](ARGOCD.md#125-renewal), which gives ArgoCD a copy of the new certificate under a new name and then
-deletes the old copy. 12.5 says how to read the next renewal time (put it in your calendar), and what not
-to try instead.
+[ACME-CA.md](ACME-CA.md). ArgoCD does not pick up a renewed certificate by itself (it was not followed in
+15 minutes). So after each renewal, within about 10 days (before the old certificate ends), the **vSphere
+Namespace user** runs [ARGOCD.md 12.5](ARGOCD.md#125-renewal), which gives ArgoCD a copy of the new
+certificate under a new name and then deletes the old copy. 12.5 says how to read the next renewal time
+(put it in your calendar), has a check that shows whether ArgoCD serves the latest certificate (it prints
+`RUN 12.5` when not), and says what not to try instead.
 
 The others keep the chain working:
 
