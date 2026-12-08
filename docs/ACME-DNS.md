@@ -1421,7 +1421,7 @@ Run this once for a key of a vSphere Namespace on the Supervisor ([ARGOCD.md ste
 after *Let your login read the key*; after [Change a key](#change-a-key), run *Let your login read the key* again, then this block with
 `REPLACE` set to `yes`. You, the DNS administrator, run it: it needs your login on the DNS server, the one *Let your login read the key*
 names, and **Can edit** on the vSphere Namespace. For Harbor's namespace (`svc-harbor-…`, [ACME-HARBOR.md](ACME-HARBOR.md) step 4), where
-only a vCenter administrator works, run it together with a vCenter administrator, on one machine with your ssh login and their
+a user of a vSphere Namespace is refused and a vCenter administrator can work, run it together with a vCenter administrator, on one machine with your ssh login and their
 Supervisor login. The namespace's user has no login on the DNS server. It stops if the Supervisor
 kubeconfig is of another address than `VKS_API`. It then reads the key and its record from the DNS server over ssh, refuses anything that is
 not exactly this namespace's record and one whole key, and creates the Secret `KEY_NAME` in the vSphere Namespace with the key under

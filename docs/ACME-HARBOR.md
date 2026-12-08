@@ -13,7 +13,8 @@ Five people do the work, and one person may hold more than one role:
 - the **DNS administrator** runs the DNS zone in which names are proved, and decides which namespace may
   get which name;
 - the **vCenter administrator** runs Harbor: Harbor runs in a namespace of its own on the Supervisor
-  (`svc-harbor-…`), in which only a vCenter administrator works. They request the certificate there,
+  (`svc-harbor-…`), in which a user of a vSphere Namespace is refused and a vCenter administrator can work.
+  They request the certificate there,
   give it to Harbor, and hand the DNS key to that namespace together with the DNS administrator;
 - **everyone who uses Harbor** (a browser, podman or docker) trusts your root CA once on each machine.
 
@@ -55,7 +56,7 @@ registry, also the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-fir
 
 | from | to | port | for |
 |---|---|---|---|
-| your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor kubeconfig (steps 4 to 7, 11) |
+| your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor kubeconfig (steps 4 to 7, 11 and 12) |
 | your machine (laptop or jump box) | the DNS server | 22 | reading the DNS key (step 4) |
 | the Supervisor control plane (its workload-network addresses; with NSX, the Supervisor's egress address) (cert-manager) | the CA server | 443 | ACME (steps 5, 6 and each renewal) |
 | the Supervisor control plane (cert-manager) | the DNS server | 53 | writing (DNS UPDATE), checking and removing the TXT record (step 6 and each renewal) |
@@ -76,13 +77,20 @@ name belongs to one DNS key.
   and get its address record from the DNS administrator in step 3 below instead of HARBOR.md step 7's
   *Get a DNS record*. Do this page before you create VKS clusters if you can: then no node is replaced
   in step 8.
-- **A Harbor with a name outside the zone:** step 8 renames it, in the same vSphere Client change that
-  gives it the certificate, so that the VKS nodes are replaced once
-  ([HARBOR.md step 12](HARBOR.md#12-change-harbors-hostname-optional), item 2). From that change on,
-  everything that uses the old name fails until you change it: image names in pods and manifests, pull
-  secrets (they are keyed by the registry's name), `podman login` and `docker login`, ArgoCD and Tekton
-  sources, the redirect address registered at your identity provider if Harbor signs in with OIDC, and
-  other registries that replicate to or from it. Robot accounts keep working under the new name.
+- **A Harbor with a name outside the zone:** step 8 renames it and gives it the certificate in one
+  vSphere Client change and one restart of Harbor's web server; the new CA replaces the nodes once (a
+  rename alone replaces none, [HARBOR.md step 12](HARBOR.md#12-change-harbors-hostname-optional)). From
+  that change on, everything that uses the old name fails until you change it: image names in pods and
+  manifests, pull secrets (they are keyed by the registry's name), `podman login` and `docker login`,
+  ArgoCD and Tekton sources, the redirect address registered at your identity provider if Harbor signs in
+  with OIDC, and other registries that replicate to or from it. Robot accounts keep working under the new
+  name. The node replacement in step 8 starts every pod again on a new node, which pulls its image again:
+  change image names to the new name right after **FINISH**, or keep Harbor's name and give it a
+  certificate from your certificate team with
+  [HARBOR.md step 13](HARBOR.md#13-use-your-organizations-certificate-optional). Before you rename, check
+  what on the Supervisor or its VKS clusters pulls from Harbor by its old name: on each VKS cluster,
+  `kubectl get pods -A -o jsonpath='{..image}'` prints the image names its pods use (on the Supervisor,
+  `-n <vSphere Namespace>` instead of `-A`, for each vSphere Namespace).
 
 With its name in the zone, Harbor is found through your one DNS server
 ([ACME-DNS.md](ACME-DNS.md), which has no second): while it is down, nodes and clients cannot resolve
@@ -125,9 +133,9 @@ name. Run:
 
 **vCenter administrator and DNS administrator, together.** cert-manager reads the DNS key from the
 Secret `supervisor-<Harbor's namespace>` in Harbor's namespace. ACME-DNS.md's hand-over block needs both
-logins on one machine: the vCenter administrator's Supervisor login, because only a vCenter administrator
-works in Harbor's namespace, and the DNS administrator's ssh login to the DNS server, which reads the key.
-<!-- NOT MEASURED: whether a Can edit user is refused in svc-harbor-… -->
+logins on one machine: the vCenter administrator's Supervisor login, because a user of a vSphere Namespace
+is refused in Harbor's namespace, and the DNS administrator's ssh login to the DNS server, which reads the key.
+<!-- MEASURED 2026-12-08: a Can edit user of another vSphere Namespace is Forbidden in svc-harbor-… (get/list/create Secrets, Issuers, Certificates); Administrator@vsphere.local created all three (2026-12-07) -->
 
 1. On that machine run `ssh <DNS_USER>@<DNS server> true` until it asks nothing; at the first question,
    compare the key with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the DNS server.
@@ -140,7 +148,7 @@ works in Harbor's namespace, and the DNS administrator's ssh login to the DNS se
 4. DNS administrator: [Take the reading away
    again](ACME-DNS.md#take-the-reading-away-again-root-on-the-dns-server).
 
-The vCenter administrators can read the key in that Secret
+A vCenter administrator can read the key in that Secret, a user of a vSphere Namespace cannot
 ([CERTIFICATES.md, option A](CERTIFICATES.md#a-your-organizations-acme-ca-recommended)).
 
 ## 5. Check the root CA and create the Issuer
@@ -450,9 +458,11 @@ certificaterequest `APPROVED` `True` and `READY` `True`, its order `STATE` `vali
 **vCenter administrator.** Run this after step 6, and again after each renewal (step 11). HARBOR.md step 13
 takes three files: the server certificate with the intermediate CA, its key, and the root CA. This block
 reads the first two from the Secret `harbor-acme-tls` and copies `ROOT_CA_FILE` as the third, after it checks
-the root CA's fingerprint and that the certificate is for Harbor's name. It writes them into the folder
-`acme` in Harbor's folder, which only you can open (on Windows, through its access list); it changes nothing on
-the Supervisor. You get the certificate's name, end and serial number, then the three lines to set in
+the root CA's fingerprint and that the certificate is for Harbor's name, and on Linux, macOS and WSL that the
+key is the certificate's (on Windows, HARBOR.md's *Write the certificate into the file* in step 8 checks the
+pair). It writes them into the folder `acme` in Harbor's folder, which only you can open (on Windows, through
+its access list), and replaces the files there only when all three are written; it changes nothing on the
+Supervisor. You get the certificate's name, end and serial number, then the three lines to set in
 step 8. Set `ROOT_CA_FILE` and `ROOT_SHA256` as in step 5.
 
 <details>
@@ -471,6 +481,8 @@ WANT="$(printf '%s' "${ROOT_SHA256##*=}" | tr -d ': ' | tr 'A-F' 'a-f')"
 GOT="$(openssl x509 -in "$ROOT_CA_FILE" -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -c1-64)"
 if [ -z "$HARBOR_FQDN" ]; then
   echo "FAILED: no hostname in $HARBOR_DIR/harbor-data-values.yml (HARBOR.md step 4); nothing was written"
+elif ! openssl x509 -in "$ROOT_CA_FILE" -noout 2>/dev/null; then
+  echo "FAILED: $ROOT_CA_FILE is not a certificate file (PEM); nothing was written"
 elif [ "${#WANT}" != 64 ] || [ "$GOT" != "$WANT" ]; then
   echo "FAILED: $ROOT_CA_FILE is not the root CA with ROOT_SHA256 (its SHA-256 is $GOT); nothing was written"
 elif ! NS="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" get namespace -l appplatform.vmware.com/serviceId=harbor -o jsonpath='{.items[*].metadata.name}')"; then
@@ -523,7 +535,7 @@ $VALUES = "$HARBOR_DIR\harbor-data-values.yml"
 $HARBOR_FQDN = if (Test-Path $VALUES) { "$((Get-Content $VALUES | Where-Object { $_ -cmatch '^hostname: ' }) -replace '^hostname: ', '')".Trim() } else { '' }
 $WANT = ($ROOT_SHA256 -replace '^.*=', '' -replace '[: ]', '').ToLower()
 $GOT = ''
-if (Test-Path -LiteralPath $ROOT_CA_FILE -PathType Leaf) {
+if ((Test-Path -LiteralPath $ROOT_CA_FILE -PathType Leaf) -and (Get-Content -Raw -LiteralPath $ROOT_CA_FILE) -match '-----BEGIN CERTIFICATE-----') {
   try { $GOT = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path -LiteralPath $ROOT_CA_FILE).Path).RawData)) -replace '-', '').ToLower() } catch { }
 }
 $global:LASTEXITCODE = $null
@@ -544,6 +556,8 @@ if ($RC -eq 0 -and $NS.Count -eq 1) {
 }
 if (-not $HARBOR_FQDN) {
   "FAILED: no hostname in $VALUES (HARBOR.md step 4); nothing was written"
+} elseif (-not $GOT) {
+  "FAILED: $ROOT_CA_FILE is not a certificate file (PEM); nothing was written"
 } elseif ($WANT.Length -ne 64 -or $GOT -cne $WANT) {
   "FAILED: $ROOT_CA_FILE is not the root CA with ROOT_SHA256 (its SHA-256 is $GOT); nothing was written"
 } elseif ($RC -ne 0) {
@@ -562,19 +576,35 @@ if (-not $HARBOR_FQDN) {
   if ($LASTEXITCODE -ne 0) {
     "FAILED: $ACME_DIR could not be made private (see the icacls error above); nothing was written"
   } else {
+    $NEWF = "$ACME_DIR\harbor.crt.new", "$ACME_DIR\harbor.key.new", "$ACME_DIR\harbor-root-ca.crt.new"
+    Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $NEWF
+    $Y = $null; $WERR = ''
     try {
-      [IO.File]::WriteAllBytes("$ACME_DIR\harbor.crt", [Convert]::FromBase64String($CRT))
-      [IO.File]::WriteAllBytes("$ACME_DIR\harbor.key", [Convert]::FromBase64String($KEY))
-      Copy-Item -Force -LiteralPath $ROOT_CA_FILE -Destination "$ACME_DIR\harbor-root-ca.crt" -ErrorAction Stop
-      "subject=$($X.Subject)"
-      "notAfter=$($X.NotAfter)"
-      "serial=$($X.SerialNumber)"
-      "`$HARBOR_TLS_CRT = `"$ACME_DIR\harbor.crt`""
-      "`$HARBOR_TLS_KEY = `"$ACME_DIR\harbor.key`""
-      "`$HARBOR_CA_CRT = `"$ACME_DIR\harbor-root-ca.crt`""
-    } catch {
-      "FAILED: the files in $ACME_DIR were not all written ($($_.Exception.Message)): run this block again"
+      [IO.File]::WriteAllBytes($NEWF[0], [Convert]::FromBase64String($CRT))
+      [IO.File]::WriteAllBytes($NEWF[1], [Convert]::FromBase64String($KEY))
+      Copy-Item -Force -LiteralPath $ROOT_CA_FILE -Destination $NEWF[2] -ErrorAction Stop
+      $Y = [Security.Cryptography.X509Certificates.X509Certificate2]::new($NEWF[0])
+    } catch { $WERR = $_.Exception.Message }
+    if (-not $Y) {
+      "FAILED: the files could not be written in $ACME_DIR ($WERR); nothing was replaced"
+    } elseif ($Y.GetNameInfo([Security.Cryptography.X509Certificates.X509NameType]::DnsName, $false) -cne $HARBOR_FQDN) {
+      "FAILED: the certificate written in $ACME_DIR is not for ${HARBOR_FQDN}: run this block again; nothing was replaced"
+    } else {
+      try {
+        Move-Item -Force -LiteralPath $NEWF[0] -Destination "$ACME_DIR\harbor.crt" -ErrorAction Stop
+        Move-Item -Force -LiteralPath $NEWF[1] -Destination "$ACME_DIR\harbor.key" -ErrorAction Stop
+        Move-Item -Force -LiteralPath $NEWF[2] -Destination "$ACME_DIR\harbor-root-ca.crt" -ErrorAction Stop
+        "subject=$($Y.Subject)"
+        "notAfter=$($Y.NotAfter)"
+        "serial=$($Y.SerialNumber)"
+        "`$HARBOR_TLS_CRT = `"$ACME_DIR\harbor.crt`""
+        "`$HARBOR_TLS_KEY = `"$ACME_DIR\harbor.key`""
+        "`$HARBOR_CA_CRT = `"$ACME_DIR\harbor-root-ca.crt`""
+      } catch {
+        "FAILED: the files in $ACME_DIR were not all replaced ($($_.Exception.Message)): run this block again"
+      }
     }
+    Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath $NEWF
   }
 }
 Remove-Variable CRT, KEY -ErrorAction SilentlyContinue
@@ -582,17 +612,18 @@ Remove-Variable CRT, KEY -ErrorAction SilentlyContinue
 
 </details>
 
-**Expect:** `subject=CN = <Harbor's name>` (Windows: `subject=CN=<Harbor's name>`), `notAfter=` about 30 days
-ahead, `serial=…`, then the three lines `HARBOR_TLS_CRT=…`, `HARBOR_TLS_KEY=…` and `HARBOR_CA_CRT=…`.
+**Expect:** `subject=CN = <Harbor's name>` or `subject=CN=<Harbor's name>`, by openssl version (Windows:
+`subject=CN=<Harbor's name>`), `notAfter=` about 30 days ahead, `serial=…`, then the three lines `HARBOR_TLS_CRT=…`, `HARBOR_TLS_KEY=…` and `HARBOR_CA_CRT=…`.
 
 **If not:**
-- `FAILED: … is not the root CA with ROOT_SHA256`: as in step 5.
+- `FAILED: … is not a certificate file` or `… is not the root CA with ROOT_SHA256`: as in step 5.
 - `FAILED: no certificate …`: step 6 has not finished; run its last `kubectl` line.
 - `FAILED: … is not for …`: the certificate is for an earlier name: run step 6, which asks for the name in
   `harbor-data-values.yml`, then this block again.
 - `FAILED: … could not be made private`, `… could not be written` or `… not all replaced`: the error above it
-  says why; fix that and run the block again before step 8.
-- `FAILED: the key … is not the certificate's`: run the block again in a minute.
+  (on Windows, in the brackets) says why; fix that and run the block again before step 8.
+- `FAILED: the key … is not the certificate's` (on Windows, step 8's `NOT WRITTEN: … is not the key of …`):
+  cert-manager is renewing the certificate; run this block again in a minute.
 - `Forbidden`: log in as a vCenter administrator.
 
 ## 8. Give Harbor the certificate
@@ -611,8 +642,9 @@ installed Harbor (its item 5 is steps 9 and 10 below), with these changes:
 - skip *Request the certificate*: cert-manager made the key;
 - in [Write the certificate into the file](HARBOR.md#write-the-certificate-into-the-file), set the three
   variables to the lines that step 7 printed;
-- for a Harbor that this renames (step 1), HARBOR.md step 12's item 2 applies: in the vSphere Client paste
-  the whole file, which holds the new name and the certificate, in one **FINISH**; then run step 13's
+- for a Harbor that this renames (step 1), only the last sentence of HARBOR.md step 12's item 2 applies
+  (step 6 above wrote the new name, and step 7 stands in for *Request the certificate*): in the vSphere
+  Client paste the whole file, which holds the new name and the certificate, in one **FINISH**; then run step 13's
   [Restart Harbor's web server](HARBOR.md#restart-harbors-web-server-1), which waits for this certificate.
   Then do step 12's item 5 and change everything that uses the old name (step 1).
 
@@ -643,9 +675,10 @@ A machine that already trusts your root CA, for ArgoCD for example, needs nothin
 Your CA signs certificates of 30 days at most ([ACME-CA.md](ACME-CA.md#4-put-the-intermediate-ca-and-cajson-in-place)),
 and cert-manager renews Harbor's by itself while the CA and the DNS server answer: by default when two thirds
 of its life have passed, after about 20 days. Harbor does not take the renewed certificate: about every 20
-days, within about 10 days of the renewal (before the old one ends), the **vCenter administrator** runs step 7 again, then HARBOR.md step 13's
-*Write the certificate into the file*, the vSphere Client change and *Restart Harbor's web server* (step 8).
-Each restart is a short gap in pushes and pulls. Harbor's CA, your root CA, stays the same.
+days, within about 10 days of the renewal (before the old one ends), the **vCenter administrator** runs step 7
+again, then HARBOR.md step 13's items 1 to 4 with step 8's first two changes. Item 1 records the VKS cluster
+machines, so that HARBOR.md step 8 can show whether this renewal replaced nodes. Each restart is a short gap in
+pushes and pulls. Harbor's CA, your root CA, stays the same.
 <!-- NOT MEASURED: same-root renewal roll -->
 Whether VKS replaces the nodes when only Harbor's server certificate changes was not measured: run HARBOR.md
 step 8 after each renewal to see.
@@ -762,13 +795,134 @@ cert-manager cannot renew.
 
 ## 12. Go back to Harbor's own certificate
 
-**vCenter administrator, in a maintenance window.** Do what [HARBOR.md step
+**vCenter administrator, in a maintenance window.** First do what [HARBOR.md step
 13](HARBOR.md#13-use-your-organizations-certificate-optional) says at its end: set `HARBOR_TLS_CRT`,
 `HARBOR_TLS_KEY` and `HARBOR_CA_CRT` to `""` and do its items again. Harbor then serves its earlier CA, and
 VKS replaces the nodes again; clients trust Harbor's CA again with [IMAGE.md steps 1 and
-2](IMAGE.md#1-get-harbors-ca). Harbor keeps its name. Then stop the renewals in Harbor's namespace:
-`kubectl --kubeconfig <Supervisor kubeconfig> -n <Harbor's namespace> delete certificate harbor-acme`, and the
-DNS administrator revokes the key ([ACME-DNS.md, Revoke a key](ACME-DNS.md#revoke-a-key)).
+2](IMAGE.md#1-get-harbors-ca). Harbor keeps its name and its address record.
+
+Then run this block on the same machine to stop the renewals and delete what this page made. It stops while
+`harbor-data-values.yml` still holds a certificate. It deletes the Certificate `harbor-acme`, its Secret
+`harbor-acme-tls` and the folder `acme` that step 7 wrote. When no other Certificate in Harbor's namespace uses
+the Issuer `acme-issuer` and no challenge is open, it also deletes the Issuer, its account Secret
+`acme-issuer-account` and the DNS key's Secret. Set `KEY_NAME` as in step 5.
+
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
+
+```sh
+SUPERVISOR_CONTEXT="supervisor"
+SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
+HARBOR_DIR="$HOME/.config/vks-guides/harbor-${SUPERVISOR_CONTEXT}"
+KEY_NAME=""
+
+VALUES="$HARBOR_DIR/harbor-data-values.yml"
+if [ ! -f "$VALUES" ]; then
+  echo "FAILED: no $VALUES (HARBOR.md step 4); nothing was deleted"
+elif grep -q '^  tls\.crt: |' "$VALUES"; then
+  echo "FAILED: $VALUES still holds a certificate: first do HARBOR.md step 13 with the three variables empty; nothing was deleted"
+elif ! NS="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" get namespace -l appplatform.vmware.com/serviceId=harbor -o jsonpath='{.items[*].metadata.name}')"; then
+  echo "FAILED: cannot list the Supervisor's namespaces (see the error above); nothing was deleted"
+elif [ -z "$NS" ] || [ "$NS" != "${NS#* }" ]; then
+  echo "FAILED: Harbor namespaces on this Supervisor: '${NS}' (expected exactly one); nothing was deleted"
+elif ! kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete certificate harbor-acme --ignore-not-found; then
+  echo "FAILED: the Certificate harbor-acme was not deleted (see the error above); nothing else was deleted"
+else
+  KEY_NAME="${KEY_NAME:-supervisor-$NS}"
+  kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete secret harbor-acme-tls --ignore-not-found
+  if rm -rf "$HARBOR_DIR/acme"; then echo "deleted: $HARBOR_DIR/acme"; else echo "FAILED: $HARBOR_DIR/acme was not deleted (see the error above)"; fi
+  if ! N="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" get certificate -o jsonpath='{.items[*].spec.issuerRef.name}')"; then
+    echo "FAILED: cannot list the Certificates; acme-issuer, acme-issuer-account and $KEY_NAME were not deleted"
+  elif ! W="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" get challenge -o name)"; then
+    echo "FAILED: cannot list the challenges; acme-issuer, acme-issuer-account and $KEY_NAME were not deleted"
+  else
+    case " $N " in
+      *" acme-issuer "*) echo "kept: acme-issuer, acme-issuer-account and $KEY_NAME, another Certificate uses them" ;;
+      *) if [ -n "$W" ]; then
+           echo "NOT YET: a challenge is still open; acme-issuer, acme-issuer-account and $KEY_NAME were kept: run this block again in a minute"
+         else
+           kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete issuer acme-issuer --ignore-not-found
+           kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete secret acme-issuer-account "$KEY_NAME" --ignore-not-found
+         fi ;;
+    esac
+  fi
+fi
+```
+
+</details>
+
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
+
+```powershell
+$SUPERVISOR_CONTEXT = "supervisor"
+$SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
+$HARBOR_DIR = "$HOME\.config\vks-guides\harbor-${SUPERVISOR_CONTEXT}"
+$KEY_NAME = ""
+
+$VALUES = "$HARBOR_DIR\harbor-data-values.yml"
+$global:LASTEXITCODE = $null
+$NS = @(kubectl --kubeconfig $SUPERVISOR_KUBECONFIG get namespace -l appplatform.vmware.com/serviceId=harbor -o name)
+$RC = $LASTEXITCODE
+if (-not (Test-Path -LiteralPath $VALUES -PathType Leaf)) {
+  "FAILED: no $VALUES (HARBOR.md step 4); nothing was deleted"
+} elseif (@(Get-Content -LiteralPath $VALUES | Where-Object { $_ -cmatch '^  tls\.crt: \|' }).Count -gt 0) {
+  "FAILED: $VALUES still holds a certificate: first do HARBOR.md step 13 with the three variables empty; nothing was deleted"
+} elseif ($RC -ne 0) {
+  "FAILED: cannot list the Supervisor's namespaces (see the error above); nothing was deleted"
+} elseif ($NS.Count -ne 1) {
+  "FAILED: Harbor namespaces on this Supervisor: '$($NS -join ' ')' (expected exactly one); nothing was deleted"
+} else {
+  $NS = $NS[0] -replace '^namespace/', ''
+  if (-not $KEY_NAME) { $KEY_NAME = "supervisor-$NS" }
+  $global:LASTEXITCODE = $null
+  kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete certificate harbor-acme --ignore-not-found
+  if ($LASTEXITCODE -ne 0) {
+    "FAILED: the Certificate harbor-acme was not deleted (see the error above); nothing else was deleted"
+  } else {
+    kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete secret harbor-acme-tls --ignore-not-found
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath "$HARBOR_DIR\acme"
+    if (Test-Path -LiteralPath "$HARBOR_DIR\acme") { "FAILED: $HARBOR_DIR\acme was not deleted" } else { "deleted: $HARBOR_DIR\acme" }
+    $global:LASTEXITCODE = $null
+    $N = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS get certificate -o jsonpath='{.items[*].spec.issuerRef.name}'
+    $RC = $LASTEXITCODE
+    $global:LASTEXITCODE = $null
+    $W = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS get challenge -o name
+    $RC2 = $LASTEXITCODE
+    if ($RC -ne 0) {
+      "FAILED: cannot list the Certificates; acme-issuer, acme-issuer-account and $KEY_NAME were not deleted"
+    } elseif ($RC2 -ne 0) {
+      "FAILED: cannot list the challenges; acme-issuer, acme-issuer-account and $KEY_NAME were not deleted"
+    } elseif ("$N" -split ' ' -contains 'acme-issuer') {
+      "kept: acme-issuer, acme-issuer-account and $KEY_NAME, another Certificate uses them"
+    } elseif ($W) {
+      "NOT YET: a challenge is still open; acme-issuer, acme-issuer-account and $KEY_NAME were kept: run this block again in a minute"
+    } else {
+      kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete issuer acme-issuer --ignore-not-found
+      kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete secret acme-issuer-account $KEY_NAME --ignore-not-found
+    }
+  }
+}
+```
+
+</details>
+
+**Expect:** `certificate.cert-manager.io "harbor-acme" deleted`, `secret "harbor-acme-tls" deleted`,
+`deleted: …/acme`, `issuer.cert-manager.io "acme-issuer" deleted`, then `secret "acme-issuer-account" deleted`
+and `secret "supervisor-svc-harbor-…" deleted` (newer kubectl adds `from <Harbor's namespace> namespace`). On a
+second run: the `deleted:` line alone.
+
+**If not:**
+- `FAILED: … still holds a certificate`: do HARBOR.md step 13 with the three variables `""` first, as above.
+- `FAILED: Harbor namespaces …` or `… cannot list …`: read the error above it, then run the block again.
+- `kept: acme-issuer …`: another Certificate in Harbor's namespace uses the Issuer; delete it first if you no
+  longer need it, then run this block again.
+- `NOT YET: a challenge is still open`: run the block again in a minute; one that stays: `kubectl --kubeconfig
+  <Supervisor kubeconfig> -n <Harbor's namespace> describe challenge` shows why.
+- `Forbidden`: log in as a vCenter administrator.
+
+Then the DNS administrator revokes the key ([ACME-DNS.md, Revoke a key](ACME-DNS.md#revoke-a-key)). That takes
+away only the key, its grants and its TXT records; Harbor's address record stays.
 
 ## Values that must match
 
@@ -781,9 +935,9 @@ that does not name it.
 | the CA's address | `https://ca.k8s.example.com/acme/acme/directory` | ACME-CA.md step 7 | step 5 (`ACME_SERVER`) |
 | the root CA file and its fingerprint | `root.crt` | ACME-CA.md step 2, sent in step 7 | steps 5 and 7 (`ROOT_CA_FILE`, `ROOT_SHA256`), USER-IDP-LOGIN.md step 2 (`CA_FILE`) |
 | the DNS server's address | `192.0.2.10` | ACME-DNS.md steps 2 and 3 (`DNS_IP`) | step 5 (`DNS_SERVER`, with `:53`) |
-| Harbor's namespace | `svc-harbor-…` | the Supervisor, when Harbor is installed (HARBOR.md step 1 prints it) | ACME-DNS.md steps 4 to 6 (`VSPHERE_NAMESPACE`, `APP_NAMESPACE`); steps 5 to 7 and 11 find it themselves |
+| Harbor's namespace | `svc-harbor-…` | the Supervisor, when Harbor is installed (HARBOR.md step 1 prints it) | ACME-DNS.md steps 4 to 6 (`VSPHERE_NAMESPACE`, `APP_NAMESPACE`); steps 5 to 7, 11 and 12 find it themselves |
 | the Supervisor's address | `192.0.2.50:443` | the Supervisor kubeconfig (step 3) | ACME-DNS.md steps 4 to 6 (`VKS_API`) |
-| the DNS key's name | `supervisor-svc-harbor-…` | ACME-DNS.md step 4 (`KEY_NAME`) | ACME-DNS.md steps 5 and 6, step 5 (`KEY_NAME`) |
+| the DNS key's name | `supervisor-svc-harbor-…` | ACME-DNS.md step 4 (`KEY_NAME`) | ACME-DNS.md steps 5 and 6, steps 5 and 12 (`KEY_NAME`) |
 | Harbor's name | `harbor.k8s.example.com` | HARBOR.md step 4 or step 12 (`hostname:` in `harbor-data-values.yml`) | ACME-DNS.md step 5 (`APP_HOST`), the address record (`HOST`), steps 6, 7 and 11 |
 | Harbor's address | the address HARBOR.md step 7 prints | the Supervisor | the address record (step 3, `ADDRESS`) |
 | `SUPERVISOR_CONTEXT` | `supervisor` | your Supervisor login | every block of this page and of HARBOR.md |
