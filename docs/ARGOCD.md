@@ -2266,9 +2266,10 @@ certificate into the Secret `argocd-server-tls` that ArgoCD's server reads (10 m
 connects to ArgoCD's address as `ARGOCD_HOST` every 10 seconds and compares the serial number of the
 certificate it is shown with the one 12.2 issued, until it is shown twice in a row. ArgoCD's server does
 not always load a certificate that arrives together with a new address: when it shows another
-certificate three times, the block restarts it once (it deletes the `argocd-server` pod) and waits up to
-about 3 minutes. Then it checks the certificate with your root CA only. Set `ARGOCD_VERSION` as in step 3
-(used only for a new instance), and `ROOT_CA_FILE` as in 12.1.
+certificate three times, or even once before it shows the issued one twice in a row, the block restarts
+it once (it deletes the `argocd-server` pod) and waits up to about 3 minutes. Then it checks the
+certificate with your root CA only. Set `ARGOCD_VERSION` as in step 3 (used only for a new instance),
+and `ROOT_CA_FILE` as in 12.1.
 
 <!-- MEASURED 2026-12-08 Ubuntu walkbox, acme-arch, guide-built ACME CA: first run hit the restart arm (pod deleted, ok: serial 43132D7D…), second run patched (no change) + ok, no restart -->
 
@@ -2325,7 +2326,7 @@ then
   echo "FAILED: the instance was not created (see the error above)"
 else
   GEN="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.metadata.generation}')"
-  STATE=""; IP=""; OUT=""; SERVED=""; COPIED=""; RESTART=""; MATCH=""; RC=1; NC=0; MISS=0; SAME=0
+  STATE=""; IP=""; OUT=""; SERVED=""; COPIED=""; RESTART=""; MATCH=""; OLD=""; RC=1; NC=0; MISS=0; OLDS=0; SAME=0
   for i in $(seq 60); do
     STATE="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.status.observedGeneration} {.status.phase} {.status.externalIP}')"
     case "$STATE" in
@@ -2346,12 +2347,14 @@ else
       if [ "$SERVED" = "$SOURCE" ]; then SAME=$((SAME+1)); else SAME=0; fi
       if [ "$SAME" -ge 2 ]; then MATCH=yes; break; fi
       case "$OUT" in *CONNECTED*) NC=0 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
-      if [ -z "$SERVED" ]; then MISS=0; elif [ "$SERVED" != "$SOURCE" ]; then MISS=$((MISS+1)); fi
+      if [ -n "$SERVED" ] && [ "$SERVED" != "$SOURCE" ]; then MISS=$((MISS+1)); OLDS=$((OLDS+1)); OLD="$SERVED"; fi
       if [ "$NC" -ge 3 ] || [ "$MISS" -ge 3 ]; then break; fi
       sleep 10
     done
+    if [ "$SAME" -ge 1 ]; then MATCH=yes; fi
   fi
-  if [ "$MISS" -ge 3 ]; then
+  if [ "$MISS" -ge 3 ] || { [ "$MATCH" = yes ] && [ "$OLDS" -ge 1 ]; }; then
+    MATCH=""; SAME=0
     echo "restarting ArgoCD's server so that it reads the new certificate"
     if kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete pod -l app.kubernetes.io/name=argocd-server; then
       NC=0; SAME=0
@@ -2379,7 +2382,7 @@ else
   elif [ "$COPIED" != yes ]; then
     echo "NOT YET: the ArgoCD Service has not copied the certificate to argocd-server-tls yet; nothing was restarted; run this block again"
   elif [ "$RESTART" = failed ]; then
-    echo "FAILED: the argocd-server pod was not deleted (see the error above); ArgoCD still serves $SERVED"
+    echo "FAILED: the argocd-server pod was not deleted (see the error above); ArgoCD still serves $OLD"
   elif [ "$MATCH" = yes ] && [ "$RC" -eq 0 ] && [ "$SERVED" = "$SOURCE" ]; then
     echo "ok: ArgoCD at https://$IP serves the certificate of $ARGOCD_HOST that your root CA signed, $SERVED"
   elif [ "$MATCH" = yes ]; then
@@ -2463,7 +2466,7 @@ spec:
     "FAILED: the instance was not changed (see the error above)"
   } else {
     $GEN = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.metadata.generation}'
-    $STATE = ""; $IP = $null; $COPIED = $null; $RESTART = $null; $MATCH = $false; $OK = $false; $SERVED = $null; $ERR = $null; $UP = $false; $NC = 0; $MISS = 0; $SAME = 0
+    $STATE = ""; $IP = $null; $COPIED = $null; $RESTART = $null; $MATCH = $false; $OK = $false; $SERVED = $null; $ERR = $null; $UP = $false; $NC = 0; $MISS = 0; $OLDS = 0; $OLD = $null; $SAME = 0
     foreach ($i in 1..60) {
       $STATE = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.status.observedGeneration} {.status.phase} {.status.externalIP}'
       if ($STATE -like "$GEN Ready ?*") { $IP = $STATE.Substring("$GEN Ready ".Length); break }
@@ -2486,12 +2489,14 @@ spec:
         if ($SERVED -eq $SOURCE) { $SAME++ } else { $SAME = 0 }
         if ($SAME -ge 2) { $MATCH = $true; break }
         if ($UP) { $NC = 0 } elseif ($i -gt 6) { $NC++ }
-        if (-not $SERVED) { $MISS = 0 } elseif ($SERVED -ne $SOURCE) { $MISS++ }
+        if ($SERVED -and $SERVED -ne $SOURCE) { $MISS++; $OLDS++; $OLD = $SERVED }
         if ($NC -ge 3 -or $MISS -ge 3) { break }
         Start-Sleep -Seconds 10
       }
+      if ($SAME -ge 1) { $MATCH = $true }
     }
-    if ($MISS -ge 3) {
+    if ($MISS -ge 3 -or ($MATCH -and $OLDS -ge 1)) {
+      $MATCH = $false; $SAME = 0
       "restarting ArgoCD's server so that it reads the new certificate"
       $global:LASTEXITCODE = $null
       kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete pod -l app.kubernetes.io/name=argocd-server
@@ -2525,7 +2530,7 @@ spec:
     } elseif ($COPIED -ne 'yes') {
       "NOT YET: the ArgoCD Service has not copied the certificate to argocd-server-tls yet; nothing was restarted; run this block again"
     } elseif ($RESTART -eq 'failed') {
-      "FAILED: the argocd-server pod was not deleted (see the error above); ArgoCD still serves serial=$SERVED"
+      "FAILED: the argocd-server pod was not deleted (see the error above); ArgoCD still serves serial=$OLD"
     } elseif ($OK) {
       "ok: ArgoCD at https://$IP serves the certificate of $ARGOCD_HOST that your root CA signed, serial=$SOURCE"
     } elseif ($MATCH) {
@@ -2544,9 +2549,10 @@ spec:
 
 **Expect:** `argocd.argocd-service.vsphere.vmware.com/<instance> created` (`patched` for an
 instance you have, `patched (no change)` on a second run), then after one to a few minutes `ok: ArgoCD at https://<address> serves the
-certificate of <host name> that your root CA signed, serial=…`. When ArgoCD's server kept its earlier
-certificate, `restarting ArgoCD's server so that it reads the new certificate` and `pod "argocd-server-…"
-deleted` (newer kubectl: `… deleted from <namespace> namespace`) come before the `ok:` line. A second run
+certificate of <host name> that your root CA signed, serial=…`. When ArgoCD's server showed another
+certificate after the copy, even once (it kept its earlier one), `restarting ArgoCD's server so that it
+reads the new certificate` and `pod "argocd-server-…" deleted` (newer kubectl: `… deleted from
+<namespace> namespace`) come before the `ok:` line. A second run
 prints `patched (no change)` and the `ok:` line, with no restart. Once the DNS administrator has
 added the record that points the host name to that address, open `https://<host name>` in a
 browser that trusts your root CA ([CERTIFICATES.md](CERTIFICATES.md#what-all-three-share),
@@ -2558,7 +2564,8 @@ find the name, or warns.
   the check with your root CA failed: `ARGOCD_HOST` is not the name of 12.2, or `ROOT_CA_FILE` is not
   the root of your ACME CA (on Linux, macOS and WSL the `verify error` line above says which; Windows
   prints no such line). When the line above is a connection error instead (`Connection refused`,
-  `connect error`), run this block again.
+  `connect error`), or the names are right, run this block again: a server may still show its earlier
+  certificate, and the next run restarts it.
 - `FAILED: no certificate from ArgoCD at …`: your machine cannot reach ArgoCD's address on port 443
   (Prerequisites table), or, after `restarting`, the new server does not answer yet: run this block
   again.
