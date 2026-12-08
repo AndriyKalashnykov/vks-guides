@@ -120,7 +120,7 @@ elif [ -z "$HARBOR_FQDN" ] || [ ! -s "$HARBOR_DIR/harbor-ca.crt" ] || [ ! -r "$H
 elif ! NS="$(kubectl --kubeconfig "$VKS_KUBECONFIG" get namespace -o name)"; then
   echo "FAILED: cannot read the cluster (see the error above)"
 else
-  echo "Harbor ${HARBOR_FQDN}: $(curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --capath /dev/null --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${HARBOR_FQDN}/api/v2.0/ping")"
+  echo "Harbor ${HARBOR_FQDN}: $(command curl -q -sS --cacert "$HARBOR_DIR/harbor-ca.crt" --capath /dev/null --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${HARBOR_FQDN}/api/v2.0/ping")"
   for N in gitea gitlab gitlab-runner cicd-demo; do
     echo "namespace ${N}: $(printf '%s\n' "$NS" | grep -cx "namespace/$N")"
   done
@@ -159,7 +159,7 @@ if (-not $SUP) { "FAILED: cannot read the Supervisor (see the error above)" } el
   if ($LASTEXITCODE -ne 0) {
     "FAILED: cannot read the cluster (see the error above)"
   } else {
-    $H = if ((curl.exe -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN/api/v2.0/ping" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
+    $H = if ((curl.exe -q -sS --ssl-no-revoke --cacert "$HARBOR_DIR\harbor-ca.crt" --connect-timeout 20 --max-time 30 -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN/api/v2.0/ping" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
     "Harbor ${HARBOR_FQDN}: $H"
     foreach ($N in 'gitea', 'gitlab', 'gitlab-runner', 'cicd-demo') {
       "namespace ${N}: $(@($NS | Where-Object { $_ -ceq "namespace/$N" }).Count)"

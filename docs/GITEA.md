@@ -1603,7 +1603,7 @@ elif ! mv -f "$HOME/gitea-ca.pem.new" "$HOME/gitea-ca.pem"; then
   rm -f "$HOME/gitea-ca.pem.new"; echo "FAILED: $HOME/gitea-ca.pem not replaced (see the error above)"
 else
   GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.sslCAInfo="$HOME/gitea-ca.pem" -c http.sslCAPath=/dev/null ls-remote "https://$IP/gitea-admin/hello.git"
-  P="$(curl -q -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" --capath /dev/null "https://$IP/gitea-admin/hello")"
+  P="$(command curl -q -sS --connect-timeout 20 --max-time 30 --cacert "$HOME/gitea-ca.pem" --capath /dev/null "https://$IP/gitea-admin/hello")"
   U="$(printf '%s\n' "$P" | grep -o "https://$IP/gitea-admin/hello.git" | sort -u)"
   if [ -n "$U" ]; then printf '%s\n' "$U"; else echo "FAILED: the web page does not show the clone URL (see the error above)"; fi
 fi
@@ -1625,7 +1625,7 @@ if (-not $IP -or -not $X) { "FAILED: no address or no CA (run 2. and 3. first)" 
   $env:GIT_TERMINAL_PROMPT = '0'
   git -c credential.helper= -c http.sslBackend=openssl -c http.sslCAInfo="$HOME\gitea-ca.pem" ls-remote "https://$IP/gitea-admin/hello.git"
   Remove-Item Env:GIT_TERMINAL_PROMPT
-  $P = curl.exe -sS --ssl-no-revoke --connect-timeout 20 --max-time 30 --resolve "gitea-https.gitea.svc:443:$IP" --cacert "$HOME\gitea-ca.pem" "https://gitea-https.gitea.svc/gitea-admin/hello"
+  $P = curl.exe -q -sS --ssl-no-revoke --connect-timeout 20 --max-time 30 --resolve "gitea-https.gitea.svc:443:$IP" --cacert "$HOME\gitea-ca.pem" "https://gitea-https.gitea.svc/gitea-admin/hello"
   $U = "$P" -split '"' | Where-Object { $_ -like 'https://*/gitea-admin/hello.git' } | Sort-Object -Unique
   if ($U) { $U } else { "FAILED: the web page does not show the clone URL (see the error above)" }
 }

@@ -1344,7 +1344,7 @@ if ! B="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n headlamp get secret headlamp
   echo "FAILED: no tls.crt read from Headlamp's certificate headlamp-tls-cert (see the error above, if any)"
 else
   for i in $(seq 12); do
-    H="$(curl -q -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 --cacert "$CA" --capath /dev/null "https://${HEADLAMP_HOSTNAME}/")"
+    H="$(command curl -q -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 --cacert "$CA" --capath /dev/null "https://${HEADLAMP_HOSTNAME}/")"
     if [ "$H" = 200 ]; then break; fi
     sleep 10
   done
@@ -1383,7 +1383,7 @@ if (-not $CAB) {
 } else {
   [IO.File]::WriteAllBytes($CA, $CAB)
   foreach ($i in 1..12) {
-    $H = if ((curl.exe -s -o NUL -D - --suppress-connect-headers --connect-timeout 5 --max-time 10 --ssl-no-revoke --cacert $CA "https://$HEADLAMP_HOSTNAME/" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
+    $H = if ((curl.exe -q -s -o NUL -D - --suppress-connect-headers --connect-timeout 5 --max-time 10 --ssl-no-revoke --cacert $CA "https://$HEADLAMP_HOSTNAME/" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
     if ($H -eq '200') { break }
     Start-Sleep -Seconds 10
   }
