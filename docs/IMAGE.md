@@ -182,8 +182,8 @@ your organization's CA, HARBOR.md step 13) and a `sha256 Fingerprint=` line.
 
 **If not:** the fingerprints differ: delete `<HARBOR_FQDN>-ca.crt.new` and stop; this is not your
 Harbor's CA. `FAILED: …`: check the name (HARBOR.md step 7, *Check the DNS record*); if the name
-is right and Harbor runs your organization's certificate without its CA (HARBOR.md step 13 with
-`HARBOR_CA_CRT` empty), it publishes no CA: get the root CA from your certificate team and save it
+is right and Harbor runs your organization's certificate without its CA (given outside HARBOR.md
+step 13, which requires the CA), it publishes no CA: get the root CA from your certificate team and save it
 as `~/.config/vks-guides/image/<HARBOR_FQDN>-ca.crt`.
 
 **In Harbor's web page:** **Projects** → your project → **REGISTRY CERTIFICATE** downloads the

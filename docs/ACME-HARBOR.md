@@ -937,15 +937,15 @@ if [ "$READ" != ok ]; then
   :
 elif [ -z "$MINE$TLS" ] && [ ! -d "$ACME_DIR" ]; then
   GO=yes
-elif ! openssl x509 -in "$ACME_DIR/harbor-root-ca.crt" -noout 2>/dev/null; then
-  echo "FAILED: $ACME_DIR/harbor-root-ca.crt (step 7) is missing or not a certificate: this block needs it to check which CA the certificate Harbor serves comes from; nothing was deleted"
+elif ! openssl x509 -in "$ACME_DIR/harbor-root-ca.crt" -noout 2>/dev/null || ! openssl x509 -in "$ACME_DIR/harbor.crt" -noout 2>/dev/null; then
+  echo "FAILED: $ACME_DIR/harbor-root-ca.crt or harbor.crt (step 7) is missing or not a certificate: this block needs it to check which CA the certificate Harbor serves comes from; nothing was deleted"
 elif ! CHK_DIR="$(mktemp -d)"; then
   echo "FAILED: no temporary folder (see the error above); nothing was deleted"
 elif ! { openssl s_client -connect "$HARBOR_FQDN:443" -servername "$HARBOR_FQDN" -showcerts </dev/null 2>/dev/null | sed -n '/BEGIN CERT/,/END CERT/p' > "$CHK_DIR/served.pem"; openssl x509 -in "$CHK_DIR/served.pem" -noout 2>/dev/null; }; then
   echo "FAILED: the certificate Harbor serves at $HARBOR_FQDN:443 could not be read; nothing was deleted"
 elif V="$(cat "$CHK_DIR/served.pem" "$ACME_DIR/harbor.crt" > "$CHK_DIR/chain.pem" 2>/dev/null; openssl verify -no-CApath -no-CAstore -no_check_time -CAfile "$ACME_DIR/harbor-root-ca.crt" -untrusted "$CHK_DIR/chain.pem" "$CHK_DIR/served.pem" 2>&1)"; then
   echo "FAILED: Harbor at $HARBOR_FQDN still serves a certificate from your ACME CA: go back to Harbor's own certificate first (HARBOR.md step 13), then run this block again; nothing was deleted"
-elif case "$V" in *"error 2 at "*|*"error 19 at "*|*"error 20 at "*) false ;; *) true ;; esac; then
+elif case "$V" in *"error 2 at "*|*"error 18 at "*|*"error 19 at "*|*"error 20 at "*) false ;; *) true ;; esac; then
   printf '%s\n' "$V"
   echo "FAILED: cannot tell whether the certificate Harbor serves at $HARBOR_FQDN comes from your ACME CA (see openssl's lines above); nothing was deleted"
 else
@@ -1119,12 +1119,13 @@ alone: the first run deleted everything, so nothing is left to do.
 - `FAILED: this openssl is …`: install OpenSSL 3 or later ([PREREQS.md](PREREQS.md)).
 - `FAILED: … still holds a certificate` or `FAILED: Harbor at … still serves a certificate from your ACME CA`: do
   HARBOR.md step 13 with the three variables `""` first, as above, until Harbor serves its own certificate again.
-- `FAILED: …harbor-root-ca.crt (step 7) is missing …`: run the block on the machine that ran step 7, or run step 7
+- `FAILED: …harbor-root-ca.crt … (step 7) is missing …`: run the block on the machine that ran step 7, or run step 7
   again, which writes it while the Certificate `harbor-acme` is there, then this block.
 - `FAILED: the certificate Harbor serves … could not be read`: your machine cannot resolve Harbor's name, the
   `hostname:` line of `harbor-data-values.yml`, or reach it on port 443 (Prerequisites table).
 - `FAILED: cannot tell whether the certificate Harbor serves …`: the lines above it say why the check could not
-  finish; a file in the folder `acme` that is not a certificate shows here: run step 7 again, then this block.
+  finish: fix that, then run this block again; if they name a file in the folder `acme`, run step 7 again
+  first.
 - `FAILED: Harbor namespaces …` or `… cannot list …` or `… cannot read …`: read the error above it, then run the
   block again.
 - `kept: acme-issuer …`: another Certificate in Harbor's namespace uses the Issuer; delete it first if you no
