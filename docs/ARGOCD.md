@@ -2346,7 +2346,7 @@ else
       vks_probe
       if [ "$SERVED" = "$SOURCE" ]; then SAME=$((SAME+1)); else SAME=0; fi
       if [ "$SAME" -ge 2 ]; then MATCH=yes; break; fi
-      case "$OUT" in *CONNECTED*) NC=0 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
+      case "$OUT" in *CONNECTED*) NC=0 ;; *"timed out"*) NC=3 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
       if [ -n "$SERVED" ] && [ "$SERVED" != "$SOURCE" ]; then MISS=$((MISS+1)); OLDS=$((OLDS+1)); OLD="$SERVED"; fi
       if [ "$NC" -ge 3 ] || [ "$MISS" -ge 3 ]; then break; fi
       sleep 10
@@ -2812,7 +2812,7 @@ else
         vks_probe
         if [ "$SERVED" = "$SERIAL" ]; then SAME=$((SAME+1)); else SAME=0; fi
         if [ "$SAME" -ge 2 ]; then MATCH=yes; break; fi
-        case "$OUT" in *CONNECTED*) NC=0 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
+        case "$OUT" in *CONNECTED*) NC=0 ;; *"timed out"*) NC=3 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
         if [ -n "$SERVED" ] && [ "$SERVED" != "$SERIAL" ]; then MISS=$((MISS+1)); PREV="$SERVED"; fi
         if [ "$NC" -ge 3 ] || [ "$MISS" -ge 3 ]; then break; fi
         sleep 10
@@ -3430,7 +3430,7 @@ ArgoCD's page again: ArgoCD's own certificate is self-signed.
   minutes.
 - `FAILED: cannot read the Secret …`: read the error above it, then run the block again.
 - `NOT YET: ArgoCD at … still serves a certificate that your root CA signed`: run the block again: it
-  deletes the pod again.
+  deletes the pod again when ArgoCD still shows that certificate.
 - `FAILED: the argocd-server pod was not deleted`: read the error above it, then run the block again.
 - `FAILED: ArgoCD at … shows no certificate`: the new pod does not answer yet, or your machine cannot reach
   ArgoCD's address on port 443 (Prerequisites table).
