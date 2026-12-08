@@ -72,6 +72,7 @@ Group page: [GitOps and CI/CD](GITOPS-CICD.md).
 | guide | Ubuntu (bash) | AlmaLinux 10 (bash) | Photon OS 5 (bash) | Arch Linux (bash) | Windows Server 2025 (PowerShell 5.1) | WSL 2 Ubuntu on Windows Server 2025 (bash, as root) |
 |---|---|---|---|---|---|---|
 | [ArgoCD](ARGOCD.md) | part | — | — | — | — | — |
+| [Trusted certificates for ArgoCD from your own ACME CA, end to end](ACME-ARGOCD.md) | part | — | — | — | — | — |
 | [Run Nexus](NEXUS.md) | part | part | part | part | part | part |
 | [Run Gitea](GITEA.md) | part | part | part | part | — | — |
 | [Run Tekton](TEKTON.md) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -89,8 +90,8 @@ Group page: [Operations and observability](OPERATE.md).
 |---|---|---|---|---|---|---|
 | [Sign certificates with the CA Cluster Issuer service](CA-CLUSTERISSUER.md) | part | part | part | — | n/a | part |
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | part | — | part | — | n/a | part |
-| [Run a small ACME CA](ACME-CA.md) | — | — | — | — | — | — |
-| [Run a DNS zone for your ACME CA](ACME-DNS.md) | — | — | — | — | — | — |
+| [Run a small ACME CA](ACME-CA.md) | part | — | — | — | — | — |
+| [Run a DNS zone for your ACME CA](ACME-DNS.md) | part | — | — | — | — | — |
 | [Headlamp](HEADLAMP.md) | part | part | part | part | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
