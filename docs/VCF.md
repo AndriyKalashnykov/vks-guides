@@ -1,8 +1,9 @@
 # Install the VCF CLI and its plugins
 
 `vcf` is VMware's command-line tool; you use it to [log in to the Supervisor](SUPERVISOR-LOGIN.md) (the
-Kubernetes control plane that vCenter runs when Workload Management is enabled; it holds your
-vSphere Namespaces). The plugin bundle adds its other commands (`vcf cluster`, `vcf addon`, …).
+Kubernetes control plane that vCenter runs once a vSphere administrator turns it on in the vSphere
+Client, under **Supervisor Management**; it holds your vSphere Namespaces). The plugin bundle adds its
+other commands (`vcf cluster`, `vcf addon`, …).
 You download two files from Broadcom, then run the install block; it needs no internet access.
 
 The steps:

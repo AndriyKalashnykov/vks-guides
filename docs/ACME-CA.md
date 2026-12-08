@@ -21,14 +21,14 @@ Who does what:
 - you, the CA administrator, with root on the CA server: steps 1, 3 to 6, 9 to 11, and in step 2 the request. You need no role in any cluster;
 - the root CA's owner, a second person, on another machine: the rest of step 2, and the signing again for step 9;
 - everyone whose browser or program uses the apps: step 8, once;
-- the DNS administrator runs [ACME-DNS.md](ACME-DNS.md), and each app team makes its cert-manager Issuer and certificates (no guide yet).
+- the DNS administrator runs [ACME-DNS.md](ACME-DNS.md), and each app team makes its cert-manager Issuer and certificates: on the Supervisor with [ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca) (ArgoCD in a vSphere Namespace) or [ACME-HARBOR.md](ACME-HARBOR.md) (Harbor); in a VKS cluster, no guide yet.
 
 The two pages for the servers need each other: the CA's name must resolve, and the CA reads the zone. The order:
 
 1. [ACME-DNS.md](ACME-DNS.md), steps 1 to 3;
 2. this page, steps 1 to 7;
 3. [ACME-DNS.md](ACME-DNS.md), steps 4 to 7;
-4. the app team's Issuer and certificates in each app namespace (no guide yet).
+4. the app team's Issuer and certificates in each app namespace: on the Supervisor with [ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca) or [ACME-HARBOR.md](ACME-HARBOR.md); in a VKS cluster, no guide yet.
 
 What you accept with it:
 
@@ -1383,7 +1383,9 @@ fi
 
 ## 7. Give the cluster administrators what they need
 
-Do this once for each team that will request certificates, so that they can make their cert-manager Issuer (no guide yet). Send:
+Do this once for each team that will request certificates (a vSphere Namespace user, the vCenter administrator for Harbor, a VKS cluster's
+administrators), so that they can make their cert-manager Issuer: [ARGOCD.md 12.1](ARGOCD.md#121-create-the-issuer) in a vSphere Namespace,
+[ACME-HARBOR.md step 5](ACME-HARBOR.md#5-check-the-root-ca-and-create-the-issuer) for Harbor, no guide yet in a VKS cluster. Send:
 
 - the ACME directory's address: `https://ca.k8s.example.com/acme/acme/directory`;
 - `root.crt`, never the intermediate CA's certificate alone; and, on another way than the file, its fingerprint (`openssl x509 -in root.crt -noout -fingerprint

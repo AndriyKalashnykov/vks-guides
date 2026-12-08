@@ -2251,7 +2251,8 @@ Remove-Variable J, S -ErrorAction SilentlyContinue
 
 **If not:**
 - `MISSING: jq`: install it ([PREREQS.md](PREREQS.md)).
-- `NotFound`, or `FAILED: … holds no certificate yet`: 12.2 has not finished; run its last
+- `NotFound` and `FAILED: cannot read the Secret …`, or `FAILED: … holds no certificate yet`:
+  `ARGOCD_INSTANCE` or `ARGOCD_NAMESPACE` is not the one of 12.2, or 12.2 has not finished; run its last
   `kubectl` line.
 - `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
 - ArgoCD already serves an earlier certificate of this guide (cert-manager renewed it): run 12.5

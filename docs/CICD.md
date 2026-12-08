@@ -1832,7 +1832,9 @@ that push's run updates `deploy`.
 **If not:**
 - `Failed: …`: `kubectl --kubeconfig <the VKS kubeconfig> -n cicd-ci logs -l
   tekton.dev/pipelineTask=build --all-containers` shows the build's log. `x509: certificate signed
-  by unknown authority` on your Harbor means `harbor-ca` is missing in `cicd-ci`; on
+  by unknown authority` on your Harbor means `harbor-ca` in `cicd-ci` is missing or holds Harbor's earlier CA
+  (after [HARBOR.md step 13](HARBOR.md#13-use-your-organizations-certificate-optional) or
+  [ACME-HARBOR.md](ACME-HARBOR.md)): run step 3 again; on
   `index.docker.io`, the `kaniko` step lacks its `SSL_CERT_DIR` line (run this block again).
   `UNAUTHORIZED` means `harbor-push` is missing or expired (step 3); `toomanyrequests` is Docker
   Hub's pull limit (wait and run this again).
@@ -2138,7 +2140,10 @@ Then run step 5's check with `WANT="test-web-apps v1"`.
 - `build runners for cicd/app: 0`: no runner has the tag `vks`; do GITLAB.md step 8.
 - `build: failed`: `http://localhost:3400/cicd/app/-/jobs` shows the log. `waiting for pod running:
   timed out` means `harbor-push` or `harbor-ca` is missing in `gitlab-runner` (step 3 with
-  `GIT_SERVER="gitlab"`); `UNAUTHORIZED` means the push robot expired (step 3).
+  `GIT_SERVER="gitlab"`); `x509: certificate signed by unknown authority` on your Harbor means `harbor-ca` in
+  `gitlab-runner` holds Harbor's earlier CA (after [HARBOR.md step
+  13](HARBOR.md#13-use-your-organizations-certificate-optional) or [ACME-HARBOR.md](ACME-HARBOR.md)): run step 3
+  again with `GIT_SERVER="gitlab"`; `UNAUTHORIZED` means the push robot expired (step 3).
 - `writeback: success skipped: cicd/app has moved on …`: someone pushed meanwhile; that push's
   pipeline updates `deploy`. `writeback: failed FAILED: cannot read cicd/app's main`: the job could
   not reach GitLab; run this again.

@@ -2,9 +2,10 @@
 
 At the end, ArgoCD's web page on the Supervisor serves a certificate from your own ACME CA, and every
 browser and tool that trusts your root CA opens it without a warning. The Supervisor is the Kubernetes
-control plane vCenter runs when Workload Management is on; a vSphere Namespace is your part of it, with
-the role a vCenter administrator gives you. The ArgoCD Service, installed once on the Supervisor, runs one
-ArgoCD (an instance) in each vSphere Namespace that asks for one.
+control plane vCenter runs once a vCenter administrator turns it on (**Supervisor Management** in the
+vSphere Client); a vSphere Namespace is your part of it, with the role a vCenter administrator gives you.
+The ArgoCD Service, installed once on the Supervisor, runs one ArgoCD (an instance) in each vSphere
+Namespace that asks for one.
 
 This page puts the work of three guides in order and links the exact step for each part; it has no
 blocks of its own. Four people do the work, and one person may hold more than one role:
@@ -107,8 +108,8 @@ Do the items in this order: each one needs what the items before it made.
    server. Then run [Let your login read the key](ACME-DNS.md#let-your-login-read-the-key-root-on-the-dns-server)
    (root on the DNS server), then [Hand the key to a vSphere Namespace
    (Supervisor)](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor) (on your own machine), then [Take the reading away
-   again](ACME-DNS.md#take-the-reading-away-again-root-on-the-dns-server). Its **Can edit** and **Owner**
-   users and the vSphere administrator can read the key
+   again](ACME-DNS.md#take-the-reading-away-again-root-on-the-dns-server). The **Can edit** and **Owner**
+   users of the vSphere Namespace that runs ArgoCD and the vSphere administrator can read the key
    ([CERTIFICATES.md, option A](CERTIFICATES.md#a-your-organizations-acme-ca-recommended)). Then tell the
    vSphere Namespace user the DNS server's address, the key's name and the granted host name.
 9. **vSphere Namespace user: find your ArgoCD instance.** A vSphere Namespace runs one ArgoCD instance
@@ -156,14 +157,14 @@ that does not name it. The examples are those of ACME-DNS.md, ACME-CA.md and ARG
 
 | value | example | set by | read by |
 |---|---|---|---|
-| the zone | `k8s.example.com` | ACME-DNS.md steps 2 and 3 (`ZONE`) | ACME-DNS.md steps 4 to 7, ACME-CA.md steps 1, 2, 4 and 6 (`ZONE`), ARGOCD.md 12.1 (`DNS_ZONE`) |
-| the CA's name | `ca.k8s.example.com` | ACME-DNS.md step 3 (the record `ca`) | ACME-CA.md steps 1, 2 and 4 to 6 (`CA_NAME`) |
+| the zone | `k8s.example.com` | ACME-DNS.md steps 2 and 3 (`ZONE`) | ACME-DNS.md steps 4, 5, 7 and 8, ACME-CA.md steps 1, 2, 4, 6 and 9 (`ZONE`), ARGOCD.md 12.1 (`DNS_ZONE`) |
+| the CA's name | `ca.k8s.example.com` | ACME-DNS.md step 3 (the record `ca`) | ACME-CA.md steps 1, 2, 4 to 6, 9 and 11 (`CA_NAME`) |
 | the CA server's address | `192.0.2.10` | the CA server | ACME-DNS.md step 3 (`CA_IP`, the record `ca`), ACME-CA.md steps 1, 4 to 6, 9 and 11 (`CA_IP`) |
 | the CA's address | `https://ca.k8s.example.com/acme/acme/directory` | ACME-CA.md step 7 | ARGOCD.md 12.1 (`ACME_SERVER`) |
-| the DNS server's address | `192.0.2.10` | ACME-DNS.md steps 2 and 3 (`DNS_IP`) | ACME-DNS.md steps 4 to 7, ACME-CA.md steps 1, 3 and 5 (`DNS_IP`), ARGOCD.md 12.1 (`DNS_SERVER`, with `:53`) |
+| the DNS server's address | `192.0.2.10` | ACME-DNS.md steps 2 and 3 (`DNS_IP`) | ACME-DNS.md steps 4, 5, 7 and 8 (`DNS_IP`) and step 6 (`DNS_SSH`, after the `@`), ACME-CA.md steps 1, 3 and 5 (`DNS_IP`), ARGOCD.md 12.1 (`DNS_SERVER`, with `:53`) |
 | the vSphere Namespace that runs ArgoCD | `my-namespace` | the vCenter administrator | ACME-DNS.md steps 4 to 6 (`VSPHERE_NAMESPACE`, `APP_NAMESPACE`), ARGOCD.md steps 1 and 12 (`ARGOCD_NAMESPACE`) |
 | the Supervisor's address | `192.0.2.50:443` | the Supervisor kubeconfig of the vSphere Namespace user (item 5) | ACME-DNS.md steps 4 to 6 (`VKS_API`) |
-| the DNS key's name | `supervisor-my-namespace` | ACME-DNS.md step 4 (`KEY_NAME`) | ACME-DNS.md steps 5 and 6, ARGOCD.md 12.1 (`KEY_NAME`) |
+| the DNS key's name | `supervisor-my-namespace` | ACME-DNS.md step 4 (`KEY_NAME`) | ACME-DNS.md steps 5, 6 and 8, ARGOCD.md 12.1 (`KEY_NAME`) |
 | the Secret that holds the DNS key | the Secret `KEY_NAME` in the vSphere Namespace that runs ArgoCD, with the key under `secret` | the key hand-over (item 8) | ARGOCD.md 12.1 |
 | ArgoCD's host name | `argocd.k8s.example.com` | the vSphere Namespace user (item 5), granted in ACME-DNS.md step 5 (`APP_HOST`) | ARGOCD.md 12.2, 12.4 and 12.5 (`ARGOCD_HOST`), the address record (item 14) |
 | the ArgoCD instance | `argocd-1` | ARGOCD.md step 1 lists it, or 12.4 creates it (item 9) | ARGOCD.md 12.2 to 12.6 (`ARGOCD_INSTANCE`) |
