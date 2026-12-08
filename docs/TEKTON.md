@@ -339,6 +339,11 @@ then two `deployment.apps/… condition met` lines and the pods `tekton-operator
   vmware-system-helm get helmrelease` says why. The add-on retries every five minutes; run the
   block again.
 - `FAILED: the add-on` with `Forbidden`: you need the edit or owner role on the vSphere Namespace.
+- `FAILED: the add-on` with `AddonConfig <cluster>-tekton-operator … already exists`: usually a
+  cluster of the same name had the add-on before it was deleted, and its add-on settings stayed on
+  the Supervisor. Delete them, then run the block again: `kubectl --kubeconfig <Supervisor
+  kubeconfig> -n <namespace> delete addonconfig <cluster>-tekton-operator`. If that answers
+  `Forbidden`, ask a vCenter administrator to run it.
 - `FAILED: the VCF CLI`: [renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login).
 
 Run this after the add-on block, to install Tekton itself. It writes `tektonconfig.yaml` to
