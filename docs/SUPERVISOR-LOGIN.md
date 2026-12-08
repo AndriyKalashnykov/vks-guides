@@ -590,8 +590,8 @@ server (Unauthorized)` or `… (the server has asked for the client to provide c
 `vcf` command answers `Unable to read password from terminal` or `the server has asked for the
 client to provide credentials`: the Supervisor login lasts about 10 hours. It logs you in again
 with the password in this terminal and keeps the context `SUPERVISOR_CONTEXT`; afterwards the
-contexts of the vSphere Namespaces you still reach work again, with a new token (the temporary key from your SSO login).
-While the login still lasts, it skips the renewal. In a new terminal, first run the password
+contexts of the vSphere Namespaces you still reach work again, with a new token (the temporary
+key from your SSO login). While the login still lasts, it skips the renewal. In a new terminal, first run the password
 step of the Create section you used, and mind the lock-out. Set `SUPERVISOR_CA` to the file you
 created the context with (the vCenter CA, or `<SUPERVISOR_CONTEXT>.crt`), or to `""` if you
 created it without CA.
@@ -653,10 +653,10 @@ if (-not $SSO_PASSWORD -or $SSO_PASSWORD.Length -eq 0) {
 **Expect:** `Successful re-authentication completed for context "supervisor"` (your
 `SUPERVISOR_CONTEXT`), or
 `Token is still active. Skipped the token refresh …` when the login had not ended. Before it, the
-lines `You no longer seem to have access to these stale contexts […]`, a question ending `[y/N]:` and
-`Successfully deleted context list […]` mean that you no longer reach those vSphere Namespaces (the
-namespace was deleted, or your role on it was taken away); type nothing. Then run the command that
-answered `Unauthorized` again.
+lines `You no longer seem to have access to these stale contexts […]` and `… [y/N]: Successfully
+deleted context list […]` name vSphere Namespaces you no longer reach (for example, the namespace
+was deleted). The block answers no for you, and `vcf` keeps those contexts although it says
+deleted. Then run the command that answered `Unauthorized` again.
 
 **If not:**
 - `FAILED: no password in this terminal`: run the password step of the Create section you used,
