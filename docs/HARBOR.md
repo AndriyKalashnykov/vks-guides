@@ -670,9 +670,11 @@ else
   if [ "$(grep -c -E '^ +(storageClass|size):' "$VALUES.new")" != 10 ] || [ "$(wc -l < "$VALUES.new")" != "$(wc -l < "$VALUES")" ]; then
     rm -f "$VALUES.new"
     echo "FAILED: the file did not come out as expected; $VALUES is as it was"
-  else
-    mv "$VALUES.new" "$VALUES"
+  elif mv -f "$VALUES.new" "$VALUES"; then
     echo "lines changed: $N"
+  else
+    rm -f "$VALUES.new"
+    echo "FAILED: $VALUES was not replaced (see the error above); it is as it was"
   fi
 fi
 ```
@@ -722,8 +724,13 @@ if (-not (Test-Path $VALUES)) {
   if ($GOT.Count -ne 10 -or $OUT.Count -ne $IN.Count) {
     "FAILED: the file did not come out as expected; $VALUES is as it was"
   } else {
-    [IO.File]::WriteAllText($VALUES, ($OUT -join "`n") + "`n")
-    "lines changed: $N"
+    try {
+      [IO.File]::WriteAllText("$VALUES.new", ($OUT -join "`n") + "`n")
+      Move-Item -Force -LiteralPath "$VALUES.new" -Destination $VALUES -ErrorAction Stop
+      "lines changed: $N"
+    } catch {
+      if (Test-Path -LiteralPath $VALUES) { Remove-Item -Force -ErrorAction SilentlyContinue "$VALUES.new"; "FAILED: $VALUES was not replaced ($($_.Exception.Message)); it is as it was" } else { "FAILED: $VALUES was not replaced ($($_.Exception.Message)); the new text is in $VALUES.new" }
+    }
   }
 }
 ```
@@ -735,7 +742,11 @@ then `lines changed:` and the number of values you set (`0` when all are `""`).
 
 **If not:**
 - `NOT WRITTEN: …`: set the value it names, or do the step it names, then run the block again.
-- `FAILED: …`: the file is laid out differently from step 4's; run *Write the file* again first.
+- `FAILED: the file did not come out as expected …`: the file is laid out differently from step 4's; run *Write the
+  file* again first.
+- `FAILED: … was not replaced`: read the error above it (on Windows, in the brackets). On Windows it may say only
+  `Cannot create a file when that file already exists`: close any program that has the file open, then run the block
+  again. The old file is as it was, or, on Windows, the message names the `.new` file that holds the new one.
 
 To install with your organization's certificate, run step 13 *Write the certificate into the file*
 now (step 13 *Request the certificate* first if you have no certificate yet), then go on with
@@ -1403,7 +1414,7 @@ if (-not $SUP) { "FAILED: cannot read the Supervisor (see the error above)" } el
       $H = if ((curl.exe -q -s --ssl-no-revoke --cacert "$CA.new" --connect-timeout 20 --max-time 30 -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
       "Harbor at https://$HARBOR_FQDN with this CA: http=$H"
       if ($H -eq '200') {
-        try { Move-Item -Force -LiteralPath "$CA.new" -Destination $CA -ErrorAction Stop; "kept $CA" } catch { Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"; "FAILED: $CA was not replaced ($($_.Exception.Message))" }
+        try { Move-Item -Force -LiteralPath "$CA.new" -Destination $CA -ErrorAction Stop; "kept $CA" } catch { if (Test-Path -LiteralPath $CA) { Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"; "FAILED: $CA was not replaced ($($_.Exception.Message)); it is as it was" } else { "FAILED: $CA was not replaced ($($_.Exception.Message)); the CA is in $CA.new" } }
       } else { Remove-Item -Force "$CA.new" }
     } catch {
       Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"
@@ -1426,8 +1437,9 @@ on macOS), `Harbor at https://<your Harbor name> with this CA: http=200`, then `
   (PowerShell: no error above it): the Secret has no `ca.crt`, and VKS clusters cannot trust
   Harbor either
   ([Broadcom KB 441275](https://knowledge.broadcom.com/external/article/441275/error-failed-to-call-extension-handler-g.html)).
-- `FAILED: … was not replaced`: read the error above it (on Windows, in the brackets), such as the file being open
-  in another program; the old file is as it was.
+- `FAILED: … was not replaced`: read the error above it (on Windows, in the brackets). On Windows it may say only
+  `Cannot create a file when that file already exists`: close any program that has the file open, then run the block
+  again. The old file is as it was, or, on Windows, the message names the `.new` file that holds the new one.
 - `found: none`: Harbor is still being installed (step 6) or reconfigured (**FINISH** a moment
   ago: run it again in a minute), or `tlsSecretLabels` was changed in
   `harbor-data-values.yml`. Two or more names: stop; this guide cannot tell which is Harbor's.
@@ -2675,8 +2687,7 @@ if ($ERR) { "NOT WRITTEN: $ERR" } else {
       Move-Item -Force -LiteralPath "$VALUES.new" -Destination $VALUES -ErrorAction Stop
       $OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' }
     } catch {
-      Remove-Item -Force -ErrorAction SilentlyContinue "$VALUES.new"
-      "FAILED: $VALUES was not replaced ($($_.Exception.Message)); it is as it was"
+      if (Test-Path -LiteralPath $VALUES) { Remove-Item -Force -ErrorAction SilentlyContinue "$VALUES.new"; "FAILED: $VALUES was not replaced ($($_.Exception.Message)); it is as it was" } else { "FAILED: $VALUES was not replaced ($($_.Exception.Message)); the new text is in $VALUES.new" }
     }
   }
 }
@@ -2689,7 +2700,8 @@ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TMP
 `ca.crt: |`. With the three variables `""`: `tls.crt:`, `tls.key:` and `ca.crt:` only.
 
 **If not:** `NOT WRITTEN: …` or `FAILED: … was not replaced …` names the file, check or error that failed;
-the file is as it was. A
+the file is as it was. On Windows, `Cannot create a file when that file already exists` in the brackets: close any
+program that has the file open, then run the block again. A
 certificate refused for its name (`no DNS:…`) or its usage (`TLS Web Server Authentication`): ask
 your certificate team for a TLS server certificate with `DNS:<HARBOR_FQDN>`. Do not
 paste a file this block refused into the vSphere Client: a wrong `ca.crt` stops VKS cluster
