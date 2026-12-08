@@ -1305,9 +1305,10 @@ a node. An old machine may count as updated while it is being deleted: wait unti
   7): those nodes may not trust Harbor's CA. Step 11 shows whether they can pull.
 - A machine stays `Provisioning` or `Deleting`: the namespace has no room for one more node
   (**Capacity and Usage**, [NAMESPACE.md](NAMESPACE.md#7-set-a-storage-limit-optional-and-check-the-status)).
-- A worker machine stays `Provisioned` with no **NODE NAME** for more than 15 minutes: its node did not join the
-  cluster. VKS's own check gives a node an hour to join before it replaces the machine; to replace it now, run
-  `kubectl --kubeconfig <Supervisor kubeconfig> -n <namespace> annotate machines.cluster.x-k8s.io <machine's name> cluster.x-k8s.io/remediate-machine=""`
+- A worker machine (its name holds a node pool's name) stays `Provisioned` with no **NODE NAME** for more than 15
+  minutes: its node did not join the cluster. VKS's machine health check gives a node an hour to join before it replaces
+  the machine; to replace it now, run
+  `kubectl --kubeconfig <Supervisor kubeconfig> -n <VSPHERE_NAMESPACE> annotate machines.cluster.x-k8s.io <machine's name> cluster.x-k8s.io/remediate-machine=""`
   (VKS refuses a plain `kubectl delete machine`), then this block again.
 
 ## 9. Save Harbor's CA and log in
