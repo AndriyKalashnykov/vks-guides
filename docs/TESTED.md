@@ -106,8 +106,8 @@ n/a: CA-CLUSTERISSUER and CA-ISSUER-NAMESPACE have no PowerShell blocks; on Wind
 ACME-CA and ACME-DNS: the blocks on the CA and DNS server install with apt, and count in the Ubuntu column. In the
 other columns ✅ means the blocks on your own machine and on the root CA owner's machine ran there.
 
-ACME-HARBOR: its ✅ also counts the blocks of the guides it sends you through, run in that column: HARBOR.md's
-*Record the VKS cluster machines*, steps 8, 9 (*Save the CA*), 11, 12 (*Write the new name into the file*) and 13,
-IMAGE.md steps 1 and 2, CICD.md steps 2 and 3, ACME-DNS.md's hand-over of the key and USER-IDP-LOGIN.md step 2.
+ACME-HARBOR: its ✅ also counts the blocks of the guides it sends you through, run in that column: in HARBOR.md
+step 6's *Record the VKS cluster machines*, steps 8, 9 (*Save the CA*), 11, 12 (*Write the new name into the file*)
+and 13, IMAGE.md steps 1 and 2, CICD.md steps 2 and 3, ACME-DNS.md's hand-over of the key and USER-IDP-LOGIN.md step 2.
 
 Back to [README](../README.md).
