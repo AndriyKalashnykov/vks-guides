@@ -1397,7 +1397,7 @@ if (-not $SUP) { "FAILED: cannot read the Supervisor (see the error above)" } el
       "sha256 Fingerprint=$($F.Replace('-', ':'))"
       $H = if ((curl.exe -q -s --ssl-no-revoke --cacert "$CA.new" --connect-timeout 20 --max-time 30 -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
       "Harbor at https://$HARBOR_FQDN with this CA: http=$H"
-      if ($H -eq '200') { try { Move-Item -Force -ErrorAction Stop "$CA.new" $CA; "kept $CA" } catch { "FAILED: $CA was not replaced ($($_.Exception.Message))" } } else { Remove-Item -Force "$CA.new" }
+      if ($H -eq '200') { Move-Item -Force "$CA.new" $CA; "kept $CA" } else { Remove-Item -Force "$CA.new" }
     } catch {
       Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"
       "FAILED: no CA certificate read (see the error above)"
@@ -2661,7 +2661,8 @@ if ($ERR) { "NOT WRITTEN: $ERR" } else {
   if (@($OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' }).Count -ne 3) {
     "FAILED: the file did not come out as expected; $VALUES is as it was"
   } else {
-    try { [IO.File]::WriteAllText($VALUES, ($OUT -join "`n") + "`n"); $OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' } } catch { "FAILED: $VALUES was not replaced ($($_.Exception.Message)); it is as it was" }
+    [IO.File]::WriteAllText($VALUES, ($OUT -join "`n") + "`n")
+    $OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' }
   }
 }
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TMP
