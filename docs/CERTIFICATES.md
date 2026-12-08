@@ -94,8 +94,8 @@ What you accept:
   cluster, which includes **Can edit** and **Owner** users of its vSphere Namespace and tools such
   as ArgoCD. ArgoCD's own DNS key is a Secret of the vSphere Namespace that runs ArgoCD: its
   **Can edit** and **Owner** users and the vSphere administrator can read it, **Can view** users
-  cannot. Harbor's is a Secret of Harbor's namespace on the Supervisor (`svc-harbor-…`), which a
-  vCenter administrator can read and a user of a vSphere Namespace cannot;
+  cannot. Harbor's is a Secret of Harbor's namespace on the Supervisor (`svc-harbor-…`). A vCenter
+  administrator can read it; a **Can edit** user of another vSphere Namespace cannot;
 - on upstream cert-manager (the add-on was not tested), a request that stays refused holds up that
   name in the whole cluster until someone releases it, and 60 such requests hold up every ACME
   request in the cluster;

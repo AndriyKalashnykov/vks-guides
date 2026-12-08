@@ -2144,9 +2144,12 @@ else
   ( umask 077; sed "s/^hostname: .*/hostname: $HARBOR_NEW_FQDN/" "$VALUES" > "$VALUES.new" )
   N="$(diff "$VALUES" "$VALUES.new" | grep -c '^>')"
   if [ "$N" = 1 ] && grep -q -x -F "hostname: $HARBOR_NEW_FQDN" "$VALUES.new"; then
-    mv "$VALUES.new" "$VALUES"
-    grep '^hostname: ' "$VALUES"
-    echo "lines changed: $N"
+    if mv -f "$VALUES.new" "$VALUES"; then
+      grep '^hostname: ' "$VALUES"
+      echo "lines changed: $N"
+    else
+      echo "FAILED: $VALUES was not replaced (see the error above)"
+    fi
   else
     rm -f "$VALUES.new"
     echo "FAILED: the file did not come out as expected and was not changed"
@@ -2196,7 +2199,10 @@ if ($HARBOR_NEW_FQDN -cnotmatch '^[a-z0-9.-]+$' -or $HARBOR_NEW_FQDN -eq 'harbor
 
 **If not:**
 - `NOT WRITTEN: …`: set the value it names, or do the step it names, then run the block again.
-- `FAILED: …`: the file is laid out differently from what step 4 writes; it was not changed.
+- `FAILED: the file did not come out …`: the file is laid out differently from what step 4 writes; it was not
+  changed.
+- `FAILED: … was not replaced`: read the error above it (the folder's owner or free space), then run the block
+  again.
 
 ### Restart Harbor's web server
 

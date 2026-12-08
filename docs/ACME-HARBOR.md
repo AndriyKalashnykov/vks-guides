@@ -13,9 +13,8 @@ Five people do the work, and one person may hold more than one role:
 - the **DNS administrator** runs the DNS zone in which names are proved, and decides which namespace may
   get which name;
 - the **vCenter administrator** runs Harbor: Harbor runs in a namespace of its own on the Supervisor
-  (`svc-harbor-…`), in which a user of a vSphere Namespace is refused and a vCenter administrator can work.
-  They request the certificate there,
-  give it to Harbor, and hand the DNS key to that namespace together with the DNS administrator;
+  (`svc-harbor-…`). A vCenter administrator can work there; a **Can edit** user of another vSphere Namespace
+  is refused. They request the certificate there, give it to Harbor, and hand the DNS key to that namespace together with the DNS administrator;
 - **everyone who uses Harbor** (a browser, podman or docker) trusts your root CA once on each machine.
 
 Each VKS cluster on the Supervisor takes part too: when Harbor's CA changes, VKS replaces the cluster's
@@ -56,7 +55,7 @@ registry, also the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-fir
 
 | from | to | port | for |
 |---|---|---|---|
-| your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor kubeconfig (steps 4 to 7, 11 and 12) |
+| your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor kubeconfig (steps 1, 4 to 7, 11 and 12) |
 | your machine (laptop or jump box) | the DNS server | 22 | reading the DNS key (step 4) |
 | the Supervisor control plane (its workload-network addresses; with NSX, the Supervisor's egress address) (cert-manager) | the CA server | 443 | ACME (steps 5, 6 and each renewal) |
 | the Supervisor control plane (cert-manager) | the DNS server | 53 | writing (DNS UPDATE), checking and removing the TXT record (step 6 and each renewal) |
@@ -64,7 +63,7 @@ registry, also the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-fir
 | the DNS servers your clusters and users ask | the DNS server | 53 | Harbor's name, which is in the zone |
 | your browser | vCenter (the vSphere Client) | 443 | giving Harbor the certificate (steps 8 and 11) |
 | your machine and your browser | Harbor's address | 443 | checks, podman or docker, web page (steps 8 to 11) |
-| your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (step 9) |
+| your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (steps 1 and 9) |
 | the VKS cluster's nodes | Harbor's address | 443 | pulling images from Harbor (step 9) |
 
 ## 1. Choose Harbor's name
@@ -87,10 +86,83 @@ name belongs to one DNS key.
   name. The node replacement in step 8 starts every pod again on a new node, which pulls its image again:
   change image names to the new name right after **FINISH**, or keep Harbor's name and give it a
   certificate from your certificate team with
-  [HARBOR.md step 13](HARBOR.md#13-use-your-organizations-certificate-optional). Before you rename, check
-  what on the Supervisor or its VKS clusters pulls from Harbor by its old name: on each VKS cluster,
-  `kubectl get pods -A -o jsonpath='{..image}'` prints the image names its pods use (on the Supervisor,
-  `-n <vSphere Namespace>` instead of `-A`, for each vSphere Namespace).
+  [HARBOR.md step 13](HARBOR.md#13-use-your-organizations-certificate-optional). To rename, first check
+  with the block below what on the Supervisor or its VKS clusters pulls from Harbor by its old name. Then,
+  before step 6, run HARBOR.md step 12's [Write the new name into the
+  file](HARBOR.md#write-the-new-name-into-the-file) (only that block): step 6 asks for the name in that file.
+
+Run this block before a rename, to find what uses Harbor's current name: the `hostname:` line of
+`~/.config/vks-guides/harbor-<SUPERVISOR_CONTEXT>/harbor-data-values.yml`, which the block reads. Once *Write
+the new name into the file* has run, that line holds the new name. The block changes nothing. Run it once for
+each VKS cluster, with `VKS_CLUSTER` set to its name and its kubeconfig from [SUPERVISOR-LOGIN.md](SUPERVISOR-LOGIN.md#get-the-vks-clusters-kubeconfig). Then run it once for each vSphere
+Namespace, with `VSPHERE_NAMESPACE` set to its name: the vSphere Client lists them under **Supervisor
+Management** → **Namespaces**. It prints each image name that holds Harbor's name once, one per line.
+
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
+
+```sh
+VKS_CLUSTER="my-vks-cluster"
+VSPHERE_NAMESPACE=""
+SUPERVISOR_CONTEXT="supervisor"
+SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
+HARBOR_DIR="$HOME/.config/vks-guides/harbor-${SUPERVISOR_CONTEXT}"
+
+HARBOR_FQDN="$(sed -n 's/^hostname: //p' "$HARBOR_DIR/harbor-data-values.yml" 2>/dev/null | tr -d '\r')"
+if [ -n "$VSPHERE_NAMESPACE" ]; then WHERE="the vSphere Namespace $VSPHERE_NAMESPACE"; else WHERE="the VKS cluster $VKS_CLUSTER"; fi
+if [ -z "$HARBOR_FQDN" ]; then
+  echo "FAILED: no hostname in $HARBOR_DIR/harbor-data-values.yml (HARBOR.md step 4)"
+elif [ -n "$VSPHERE_NAMESPACE" ] && ! IMAGES="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get pods -o jsonpath='{..image}')"; then
+  echo "FAILED: cannot list the pods of $WHERE (see the error above)"
+elif [ -z "$VSPHERE_NAMESPACE" ] && ! IMAGES="$(kubectl --kubeconfig "$HOME/.kube/${VKS_CLUSTER}.kubeconfig" get pods -A -o jsonpath='{..image}')"; then
+  echo "FAILED: cannot list the pods of $WHERE (see the error above)"
+else
+  printf '%s\n' "$IMAGES" | tr ' ' '\n' | sort -u | grep -F "$HARBOR_FQDN" || echo "ok: no pod in $WHERE uses an image named $HARBOR_FQDN"
+fi
+```
+
+</details>
+
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
+
+```powershell
+$VKS_CLUSTER = "my-vks-cluster"
+$VSPHERE_NAMESPACE = ""
+$SUPERVISOR_CONTEXT = "supervisor"
+$SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
+$HARBOR_DIR = "$HOME\.config\vks-guides\harbor-${SUPERVISOR_CONTEXT}"
+
+$VALUES = "$HARBOR_DIR\harbor-data-values.yml"
+$HARBOR_FQDN = if (Test-Path $VALUES) { "$((Get-Content $VALUES | Where-Object { $_ -cmatch '^hostname: ' }) -replace '^hostname: ', '')".Trim() } else { '' }
+$global:LASTEXITCODE = $null
+$IMAGES = $null
+if ($VSPHERE_NAMESPACE) {
+  $WHERE = "the vSphere Namespace $VSPHERE_NAMESPACE"
+  if ($HARBOR_FQDN) { $IMAGES = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $VSPHERE_NAMESPACE get pods -o jsonpath='{..image}' }
+} else {
+  $WHERE = "the VKS cluster $VKS_CLUSTER"
+  if ($HARBOR_FQDN) { $IMAGES = kubectl --kubeconfig "$HOME\.kube\${VKS_CLUSTER}.kubeconfig" get pods -A -o jsonpath='{..image}' }
+}
+if (-not $HARBOR_FQDN) {
+  "FAILED: no hostname in $VALUES (HARBOR.md step 4)"
+} elseif ($LASTEXITCODE -ne 0) {
+  "FAILED: cannot list the pods of $WHERE (see the error above)"
+} else {
+  $HITS = @("$IMAGES" -split ' ' | Where-Object { $_ } | Sort-Object -Unique | Select-String -SimpleMatch $HARBOR_FQDN)
+  if ($HITS.Count -gt 0) { $HITS | ForEach-Object { $_.Line } } else { "ok: no pod in $WHERE uses an image named $HARBOR_FQDN" }
+}
+```
+
+</details>
+
+**Expect:** `ok: no pod in … uses an image named <Harbor's name>`, or the image names that hold Harbor's name,
+one per line: change each of them to the new name right after step 8's **FINISH**.
+
+**If not:**
+- `FAILED: no hostname …`: run the block on the machine that ran HARBOR.md's blocks.
+- `FAILED: cannot list the pods …`: read the error above it. On a VKS cluster, get its kubeconfig again; on
+  the Supervisor, `Forbidden` means: log in as a vCenter administrator.
 
 With its name in the zone, Harbor is found through your one DNS server
 ([ACME-DNS.md](ACME-DNS.md), which has no second): while it is down, nodes and clients cannot resolve
@@ -133,8 +205,8 @@ name. Run:
 
 **vCenter administrator and DNS administrator, together.** cert-manager reads the DNS key from the
 Secret `supervisor-<Harbor's namespace>` in Harbor's namespace. ACME-DNS.md's hand-over block needs both
-logins on one machine: the vCenter administrator's Supervisor login, because a user of a vSphere Namespace
-is refused in Harbor's namespace, and the DNS administrator's ssh login to the DNS server, which reads the key.
+logins on one machine: the vCenter administrator's Supervisor login, because a **Can edit** user of another
+vSphere Namespace is refused in Harbor's namespace, and the DNS administrator's ssh login to the DNS server, which reads the key.
 <!-- MEASURED 2026-12-08: a Can edit user of another vSphere Namespace is Forbidden in svc-harbor-… (get/list/create Secrets, Issuers, Certificates); Administrator@vsphere.local created all three (2026-12-07) -->
 
 1. On that machine run `ssh <DNS_USER>@<DNS server> true` until it asks nothing; at the first question,
@@ -148,7 +220,7 @@ is refused in Harbor's namespace, and the DNS administrator's ssh login to the D
 4. DNS administrator: [Take the reading away
    again](ACME-DNS.md#take-the-reading-away-again-root-on-the-dns-server).
 
-A vCenter administrator can read the key in that Secret, a user of a vSphere Namespace cannot
+A vCenter administrator can read the key in that Secret. A **Can edit** user of another vSphere Namespace cannot
 ([CERTIFICATES.md, option A](CERTIFICATES.md#a-your-organizations-acme-ca-recommended)).
 
 ## 5. Check the root CA and create the Issuer
@@ -435,7 +507,10 @@ spec:
 **Expect:** `certificate.cert-manager.io/harbor-acme created`, then after about a minute `… condition met`,
 then the request's parts: the certificate `READY` `True` with `SECRET` `harbor-acme-tls`, its
 certificaterequest `APPROVED` `True` and `READY` `True`, its order `STATE` `valid`, and no challenge left.
-<!-- NOT RUN: the blocks of this page; the 2026-12-07 lab run (evidence 2026-12-07-harbor-acme) made an Issuer and Certificate in svc-harbor-… against a hand-built step-ca, for the zone's apex -->
+Harbor's own Certificates (`harbor-ca`, `harbor-tls-cert`, `harbor-…-internal-cert`, `harbor-token-service-cert`)
+and their requests are listed too, all `READY` `True`: read the `harbor-acme` rows.
+<!-- MEASURED 2026-12-08 end-user run (reader-A/h2): steps 5-7 run twice, Expect met; step 6 Ready in 62 s -->
+<!-- NOT RUN: step 1's image check, step 11's check and step 12's block -->
 
 **If not:**
 - `FAILED: … is not one label under …`: Harbor's name must be in the zone (step 1). For a rename, run
@@ -802,10 +877,13 @@ VKS replaces the nodes again; clients trust Harbor's CA again with [IMAGE.md ste
 2](IMAGE.md#1-get-harbors-ca). Harbor keeps its name and its address record.
 
 Then run this block on the same machine to stop the renewals and delete what this page made. It stops while
-`harbor-data-values.yml` still holds a certificate. It deletes the Certificate `harbor-acme`, its Secret
-`harbor-acme-tls` and the folder `acme` that step 7 wrote. When no other Certificate in Harbor's namespace uses
-the Issuer `acme-issuer` and no challenge is open, it also deletes the Issuer, its account Secret
-`acme-issuer-account` and the DNS key's Secret. Set `KEY_NAME` as in step 5.
+`harbor-data-values.yml` still holds a certificate. It also stops while Harbor still serves a certificate from your
+ACME CA: it asks Harbor at the `hostname:` of `harbor-data-values.yml`, the name Harbor has now, and compares the
+issuer of the certificate it serves with that of the certificate in `harbor-acme-tls`. It deletes the Certificate
+`harbor-acme`, its Secret `harbor-acme-tls` and the folder `acme` that step 7 wrote. When no other Certificate in
+Harbor's namespace uses the Issuer `acme-issuer` and no challenge is open, it also deletes the Issuer, its account
+Secret `acme-issuer-account` and the DNS key's Secret, whose name it reads from the Issuer. Set `KEY_NAME` only when
+the Issuer is already gone.
 
 <details>
 <summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
@@ -817,36 +895,56 @@ HARBOR_DIR="$HOME/.config/vks-guides/harbor-${SUPERVISOR_CONTEXT}"
 KEY_NAME=""
 
 VALUES="$HARBOR_DIR/harbor-data-values.yml"
-if [ ! -f "$VALUES" ]; then
-  echo "FAILED: no $VALUES (HARBOR.md step 4); nothing was deleted"
+HARBOR_FQDN="$(sed -n 's/^hostname: //p' "$VALUES" 2>/dev/null | tr -d '\r')"
+ISSUER=""
+SERVED=""
+if [ ! -f "$VALUES" ] || [ -z "$HARBOR_FQDN" ]; then
+  echo "FAILED: no hostname in $VALUES (HARBOR.md step 4); nothing was deleted"
 elif grep -q '^  tls\.crt: |' "$VALUES"; then
   echo "FAILED: $VALUES still holds a certificate: first do HARBOR.md step 13 with the three variables empty; nothing was deleted"
 elif ! NS="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" get namespace -l appplatform.vmware.com/serviceId=harbor -o jsonpath='{.items[*].metadata.name}')"; then
   echo "FAILED: cannot list the Supervisor's namespaces (see the error above); nothing was deleted"
 elif [ -z "$NS" ] || [ "$NS" != "${NS#* }" ]; then
   echo "FAILED: Harbor namespaces on this Supervisor: '${NS}' (expected exactly one); nothing was deleted"
+elif ! TLS="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" get secret harbor-acme-tls --ignore-not-found -o jsonpath='{.metadata.name}:{.data.tls\.crt}')"; then
+  echo "FAILED: cannot read the Secret harbor-acme-tls in $NS (see the error above); nothing was deleted"
+elif [ -n "$TLS" ] && { ! ISSUER="$(printf '%s\n' "${TLS#*:}" | openssl base64 -d -A | openssl x509 -noout -issuer 2>/dev/null)" || [ -z "$ISSUER" ]; }; then
+  echo "FAILED: the certificate in the Secret harbor-acme-tls cannot be read; nothing was deleted"
+elif [ -n "$TLS" ] && { ! SERVED="$(openssl s_client -connect "$HARBOR_FQDN:443" -servername "$HARBOR_FQDN" </dev/null 2>/dev/null | openssl x509 -noout -issuer 2>/dev/null)" || [ -z "$SERVED" ]; }; then
+  echo "FAILED: the certificate Harbor serves at $HARBOR_FQDN:443 could not be read; nothing was deleted"
+elif [ -n "$TLS" ] && [ "$SERVED" = "$ISSUER" ]; then
+  echo "FAILED: Harbor at $HARBOR_FQDN still serves a certificate from your ACME CA ($ISSUER): go back to Harbor's own certificate first (HARBOR.md step 13), then run this block again; nothing was deleted"
 elif ! kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete certificate harbor-acme --ignore-not-found; then
   echo "FAILED: the Certificate harbor-acme was not deleted (see the error above); nothing else was deleted"
 else
-  KEY_NAME="${KEY_NAME:-supervisor-$NS}"
+  if [ -n "$TLS" ]; then echo "ok: Harbor at $HARBOR_FQDN serves a certificate from another CA ($SERVED)"; fi
   kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete secret harbor-acme-tls --ignore-not-found
   if rm -rf "$HARBOR_DIR/acme"; then echo "deleted: $HARBOR_DIR/acme"; else echo "FAILED: $HARBOR_DIR/acme was not deleted (see the error above)"; fi
   if ! N="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" get certificate -o jsonpath='{.items[*].spec.issuerRef.name}')"; then
-    echo "FAILED: cannot list the Certificates; acme-issuer, acme-issuer-account and $KEY_NAME were not deleted"
+    echo "FAILED: cannot list the Certificates; acme-issuer, acme-issuer-account and the DNS key's Secret were not deleted"
   elif ! W="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" get challenge -o name)"; then
-    echo "FAILED: cannot list the challenges; acme-issuer, acme-issuer-account and $KEY_NAME were not deleted"
+    echo "FAILED: cannot list the challenges; acme-issuer, acme-issuer-account and the DNS key's Secret were not deleted"
+  elif ! ISS="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" get issuer acme-issuer --ignore-not-found -o jsonpath='{.metadata.name}:{.spec.acme.solvers[*].dns01.rfc2136.tsigSecretSecretRef.name}')"; then
+    echo "FAILED: cannot read the Issuer acme-issuer (see the error above); acme-issuer, acme-issuer-account and the DNS key's Secret were not deleted"
   else
+    if [ -n "$ISS" ]; then KEY_NAME="${ISS#*:}"; fi
+    if [ -n "$KEY_NAME" ]; then KEY_SHOWN="$KEY_NAME"; else KEY_SHOWN="the DNS key's Secret"; fi
     case " $N " in
-      *" acme-issuer "*) echo "kept: acme-issuer, acme-issuer-account and $KEY_NAME, another Certificate uses them" ;;
+      *" acme-issuer "*) echo "kept: acme-issuer, acme-issuer-account and $KEY_SHOWN, another Certificate uses them" ;;
       *) if [ -n "$W" ]; then
-           echo "NOT YET: a challenge is still open; acme-issuer, acme-issuer-account and $KEY_NAME were kept: run this block again in a minute"
-         else
+           echo "NOT YET: a challenge is still open; acme-issuer, acme-issuer-account and $KEY_SHOWN were kept: run this block again in a minute"
+         elif [ -n "$KEY_NAME" ]; then
            kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete issuer acme-issuer --ignore-not-found
            kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete secret acme-issuer-account "$KEY_NAME" --ignore-not-found
+         else
+           kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete issuer acme-issuer --ignore-not-found
+           kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" delete secret acme-issuer-account --ignore-not-found
+           echo "kept: the DNS key's Secret, which no Issuer names: set KEY_NAME to its name and run this block again"
          fi ;;
     esac
   fi
 fi
+unset TLS
 ```
 
 </details>
@@ -861,25 +959,52 @@ $HARBOR_DIR = "$HOME\.config\vks-guides\harbor-${SUPERVISOR_CONTEXT}"
 $KEY_NAME = ""
 
 $VALUES = "$HARBOR_DIR\harbor-data-values.yml"
+$HARBOR_FQDN = if (Test-Path -LiteralPath $VALUES -PathType Leaf) { "$((Get-Content -LiteralPath $VALUES | Where-Object { $_ -cmatch '^hostname: ' }) -replace '^hostname: ', '')".Trim() } else { '' }
 $global:LASTEXITCODE = $null
 $NS = @(kubectl --kubeconfig $SUPERVISOR_KUBECONFIG get namespace -l appplatform.vmware.com/serviceId=harbor -o name)
 $RC = $LASTEXITCODE
-if (-not (Test-Path -LiteralPath $VALUES -PathType Leaf)) {
-  "FAILED: no $VALUES (HARBOR.md step 4); nothing was deleted"
+$TLS = $null; $RC3 = $null; $ISSUED = $null; $SRV = $null; $ERR = $null
+if ($RC -eq 0 -and $NS.Count -eq 1) {
+  $NS = $NS[0] -replace '^namespace/', ''
+  $global:LASTEXITCODE = $null
+  $TLS = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS get secret harbor-acme-tls --ignore-not-found -o jsonpath='{.metadata.name}:{.data.tls\.crt}'
+  $RC3 = $LASTEXITCODE
+  if ($RC3 -eq 0 -and $TLS) { try { $ISSUED = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String(("$TLS" -replace '^[^:]*:', ''))).Issuer } catch { } }
+}
+if ($ISSUED -and $HARBOR_FQDN) {
+  $T = [Net.Sockets.TcpClient]::new()
+  try {
+    if (-not $T.ConnectAsync($HARBOR_FQDN, 443).Wait(20000)) { throw "no answer from ${HARBOR_FQDN}:443" }
+    $T.ReceiveTimeout = 20000
+    $SS = [Net.Security.SslStream]::new($T.GetStream(), $false, { param($o, $c, $ch, $e) $true })
+    $SS.AuthenticateAsClient($HARBOR_FQDN)
+    $SRV = [Security.Cryptography.X509Certificates.X509Certificate2]::new($SS.RemoteCertificate)
+  } catch { $ERR = "$_" } finally { $T.Close() }
+}
+if (-not $HARBOR_FQDN) {
+  "FAILED: no hostname in $VALUES (HARBOR.md step 4); nothing was deleted"
 } elseif (@(Get-Content -LiteralPath $VALUES | Where-Object { $_ -cmatch '^  tls\.crt: \|' }).Count -gt 0) {
   "FAILED: $VALUES still holds a certificate: first do HARBOR.md step 13 with the three variables empty; nothing was deleted"
 } elseif ($RC -ne 0) {
   "FAILED: cannot list the Supervisor's namespaces (see the error above); nothing was deleted"
 } elseif ($NS.Count -ne 1) {
   "FAILED: Harbor namespaces on this Supervisor: '$($NS -join ' ')' (expected exactly one); nothing was deleted"
+} elseif ($RC3 -ne 0) {
+  "FAILED: cannot read the Secret harbor-acme-tls in $NS (see the error above); nothing was deleted"
+} elseif ($TLS -and -not $ISSUED) {
+  "FAILED: the certificate in the Secret harbor-acme-tls cannot be read; nothing was deleted"
+} elseif ($TLS -and -not $SRV) {
+  if ($ERR) { $ERR }
+  "FAILED: the certificate Harbor serves at ${HARBOR_FQDN}:443 could not be read; nothing was deleted"
+} elseif ($TLS -and $SRV.Issuer -eq $ISSUED) {
+  "FAILED: Harbor at $HARBOR_FQDN still serves a certificate from your ACME CA (issuer=$ISSUED): go back to Harbor's own certificate first (HARBOR.md step 13), then run this block again; nothing was deleted"
 } else {
-  $NS = $NS[0] -replace '^namespace/', ''
-  if (-not $KEY_NAME) { $KEY_NAME = "supervisor-$NS" }
   $global:LASTEXITCODE = $null
   kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete certificate harbor-acme --ignore-not-found
   if ($LASTEXITCODE -ne 0) {
     "FAILED: the Certificate harbor-acme was not deleted (see the error above); nothing else was deleted"
   } else {
+    if ($TLS) { "ok: Harbor at $HARBOR_FQDN serves a certificate from another CA (issuer=$($SRV.Issuer))" }
     kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete secret harbor-acme-tls --ignore-not-found
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath "$HARBOR_DIR\acme"
     if (Test-Path -LiteralPath "$HARBOR_DIR\acme") { "FAILED: $HARBOR_DIR\acme was not deleted" } else { "deleted: $HARBOR_DIR\acme" }
@@ -889,36 +1014,57 @@ if (-not (Test-Path -LiteralPath $VALUES -PathType Leaf)) {
     $global:LASTEXITCODE = $null
     $W = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS get challenge -o name
     $RC2 = $LASTEXITCODE
+    $global:LASTEXITCODE = $null
+    $ISS = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS get issuer acme-issuer --ignore-not-found -o jsonpath='{.metadata.name}:{.spec.acme.solvers[*].dns01.rfc2136.tsigSecretSecretRef.name}'
+    $RC4 = $LASTEXITCODE
+    if ($RC4 -eq 0 -and $ISS) { $KEY_NAME = "$ISS" -replace '^[^:]*:', '' }
+    $KEY_SHOWN = if ($KEY_NAME) { $KEY_NAME } else { "the DNS key's Secret" }
     if ($RC -ne 0) {
-      "FAILED: cannot list the Certificates; acme-issuer, acme-issuer-account and $KEY_NAME were not deleted"
+      "FAILED: cannot list the Certificates; acme-issuer, acme-issuer-account and the DNS key's Secret were not deleted"
     } elseif ($RC2 -ne 0) {
-      "FAILED: cannot list the challenges; acme-issuer, acme-issuer-account and $KEY_NAME were not deleted"
+      "FAILED: cannot list the challenges; acme-issuer, acme-issuer-account and the DNS key's Secret were not deleted"
+    } elseif ($RC4 -ne 0) {
+      "FAILED: cannot read the Issuer acme-issuer (see the error above); acme-issuer, acme-issuer-account and the DNS key's Secret were not deleted"
     } elseif ("$N" -split ' ' -contains 'acme-issuer') {
-      "kept: acme-issuer, acme-issuer-account and $KEY_NAME, another Certificate uses them"
+      "kept: acme-issuer, acme-issuer-account and $KEY_SHOWN, another Certificate uses them"
     } elseif ($W) {
-      "NOT YET: a challenge is still open; acme-issuer, acme-issuer-account and $KEY_NAME were kept: run this block again in a minute"
-    } else {
+      "NOT YET: a challenge is still open; acme-issuer, acme-issuer-account and $KEY_SHOWN were kept: run this block again in a minute"
+    } elseif ($KEY_NAME) {
       kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete issuer acme-issuer --ignore-not-found
       kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete secret acme-issuer-account $KEY_NAME --ignore-not-found
+    } else {
+      kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete issuer acme-issuer --ignore-not-found
+      kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $NS delete secret acme-issuer-account --ignore-not-found
+      "kept: the DNS key's Secret, which no Issuer names: set KEY_NAME to its name and run this block again"
     }
   }
 }
+Remove-Variable TLS -ErrorAction SilentlyContinue
 ```
 
 </details>
 
-**Expect:** `certificate.cert-manager.io "harbor-acme" deleted`, `secret "harbor-acme-tls" deleted`,
-`deleted: …/acme`, `issuer.cert-manager.io "acme-issuer" deleted`, then `secret "acme-issuer-account" deleted`
-and `secret "supervisor-svc-harbor-…" deleted` (newer kubectl adds `from <Harbor's namespace> namespace`). On a
-second run: the `deleted:` line alone.
+**Expect:** `certificate.cert-manager.io "harbor-acme" deleted`, `ok: Harbor at <Harbor's name> serves a certificate
+from another CA (issuer=…)`, `secret "harbor-acme-tls" deleted`, `deleted: …/acme`, `issuer.cert-manager.io
+"acme-issuer" deleted`, then `secret "acme-issuer-account" deleted` and `secret "supervisor-svc-harbor-…" deleted`
+(newer kubectl adds `from <Harbor's namespace> namespace`). On a second run: the `deleted:` line, then `kept: the DNS
+key's Secret, which no Issuer names: …`: the first run deleted the Issuer and that Secret, so nothing is left to do.
 
 **If not:**
-- `FAILED: … still holds a certificate`: do HARBOR.md step 13 with the three variables `""` first, as above.
-- `FAILED: Harbor namespaces …` or `… cannot list …`: read the error above it, then run the block again.
+- `FAILED: … still holds a certificate` or `FAILED: Harbor at … still serves a certificate from your ACME CA`: do
+  HARBOR.md step 13 with the three variables `""` first, as above, until Harbor serves its own certificate again.
+- `FAILED: the certificate Harbor serves … could not be read`: your machine cannot resolve Harbor's name, the
+  `hostname:` line of `harbor-data-values.yml`, or reach it on port 443 (Prerequisites table).
+- `FAILED: the certificate in the Secret harbor-acme-tls cannot be read`: `kubectl --kubeconfig <Supervisor
+  kubeconfig> -n <Harbor's namespace> describe secret harbor-acme-tls` shows what it holds.
+- `FAILED: Harbor namespaces …` or `… cannot list …` or `… cannot read …`: read the error above it, then run the
+  block again.
 - `kept: acme-issuer …`: another Certificate in Harbor's namespace uses the Issuer; delete it first if you no
   longer need it, then run this block again.
 - `NOT YET: a challenge is still open`: run the block again in a minute; one that stays: `kubectl --kubeconfig
   <Supervisor kubeconfig> -n <Harbor's namespace> describe challenge` shows why.
+- `kept: the DNS key's Secret …` on a first run: set `KEY_NAME` to step 5's `KEY_NAME` (`supervisor-<Harbor's
+  namespace>` when it was empty) and run the block again.
 - `Forbidden`: log in as a vCenter administrator.
 
 Then the DNS administrator revokes the key ([ACME-DNS.md, Revoke a key](ACME-DNS.md#revoke-a-key)). That takes
