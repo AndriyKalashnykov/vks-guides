@@ -92,7 +92,7 @@ The connections this guide needs, for a firewall (all TCP, besides DNS, which is
 |---|---|---|---|
 | your machine (laptop or jump box) | your machine (the DNS server) | 22 | this guide; step 6 reads the key |
 | your machine (the DNS server) | your distribution's package and changelog servers | 443 or 80 | bind and its changelog (step 1) |
-| the cluster's nodes; for a vSphere Namespace, the Supervisor control plane (cert-manager; on a VDS network, its address on whichever of its networks routes to this server, the workload or the management network; with NSX, the source addresses the vSphere administrator names) | your machine (the DNS server) | 53 | writing (DNS UPDATE), checking and removing the TXT record |
+| the cluster's nodes; for a vSphere Namespace, the Supervisor control plane (cert-manager; on a VDS network, its addresses on whichever of its networks routes to this server, the workload or the management network; with NSX, the source addresses the vSphere administrator names) | your machine (the DNS server) | 53 | writing (DNS UPDATE), checking and removing the TXT record |
 | the DNS servers your clusters and users ask | your machine (the DNS server) | 53 | the zone's names |
 | your machine (the DNS server) | your NTP servers | 123 | the clock |
 | your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (step 6) |
