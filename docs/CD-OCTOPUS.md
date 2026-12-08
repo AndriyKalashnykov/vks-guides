@@ -2443,6 +2443,10 @@ test-web-apps … nothing deleted`.
 - `FAILED: no project test-web-apps` on a run after one that stopped part-way (the project is already
   deleted): run the block's lines that set the values, then its last four commands alone, from the one
   that deletes the namespaces `test-web-apps-<env>`.
+- After the line about Gitea's CA in ArgoCD the block prints `… i/o timeout` every 30 seconds, or
+  `kubernetes cluster unreachable`: this machine does not reach that cluster. If you deleted the cluster
+  already, what the block would delete there went with it: stop the block (Ctrl+C); the Supervisor's part
+  is done. Otherwise make this machine reach it, then run the block's last four commands as above.
 
 3. In Gitea, if you no longer need them: delete the repository `deploy` (its **Settings** → **Danger
    Zone**), step 11's repository `app`, and the users `octopus` and `argocd` (**Site Administration** →
