@@ -64,7 +64,7 @@ registry, also the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-fir
 | the Supervisor control plane (as above) | the DNS servers set for the Supervisor's management network | 53 (UDP and TCP) | the CA's name and the zone's name server's name (steps 5, 6 and each renewal) |
 | the Supervisor control plane (as above) | the DNS server | 53 (UDP and TCP) | writing (DNS UPDATE), checking and removing the TXT record (step 6 and each renewal) |
 | the CA server | the DNS server | 53 | reading the TXT record |
-| the DNS servers your clusters and users ask | the DNS server | 53 | the zone's names: Harbor's, the CA's and the DNS server's |
+| the DNS servers your clusters and users ask | the DNS server | 53 | the zone's names: Harbor's, the CA's and the name server's |
 | your browser | vCenter (the vSphere Client) | 443 | giving Harbor the certificate (steps 8, 11 and 12) |
 | your machine and your browser | Harbor's address | 443 | checks, podman or docker, web page (steps 8 to 12) |
 | your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (steps 1 and 9 to 12) |
