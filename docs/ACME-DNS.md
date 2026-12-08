@@ -18,7 +18,8 @@ Who does what:
 - you, the DNS administrator, with root on the server: steps 1 to 5 and 7 to 9. You need no role in any cluster for them;
 - whoever runs your organization's DNS, if that is not you: the delegation in step 3;
 - you again for step 6, as an SSO user who may log in to the cluster, after its administrator has run step 6's first block (and, when a key is
-  revoked, the second one);
+  revoked, the second one); for a vSphere Namespace on the Supervisor (ArgoCD's certificate), whoever has **Can edit** on it, with your
+  leave to read its key;
 - the CA administrator runs [ACME-CA.md](ACME-CA.md), and each app team makes its cert-manager Issuer and certificates (no guide yet).
 
 The two pages for the server need each other: the CA's name must resolve, and the CA reads the zone. The order:
@@ -82,7 +83,8 @@ The steps:
 - clocks: this server, the CA and every cluster's nodes within 5 minutes of each other (a signed update carries the time);
 - someone who can delegate the zone in your DNS, or forward it to this server (step 3);
 - for step 6, on your own machine: [kubectl](KUBECTL.md), the [VCF CLI](VCF.md) for the login, `ssh`, and what
-  [step 6](#6-hand-the-key-to-the-namespace) lists.
+  [step 6](#6-hand-the-key-to-the-namespace) lists; for a vSphere Namespace, the [Supervisor login](SUPERVISOR-LOGIN.md) instead of
+  the cluster's.
 
 The connections this guide needs, for a firewall (all TCP, besides DNS, which is UDP and TCP, and NTP, which is UDP):
 
@@ -90,10 +92,11 @@ The connections this guide needs, for a firewall (all TCP, besides DNS, which is
 |---|---|---|---|
 | your machine (laptop or jump box) | your machine (the DNS server) | 22 | this guide; step 6 reads the key |
 | your machine (the DNS server) | your distribution's package servers | 443 or 80 | bind (step 1) |
-| the cluster's nodes (cert-manager) | your machine (the DNS server) | 53 | writing, checking and removing the TXT record |
+| the cluster's nodes, or the Supervisor for a vSphere Namespace (cert-manager) | your machine (the DNS server) | 53 | writing, checking and removing the TXT record |
 | the DNS servers your clusters and users ask | your machine (the DNS server) | 53 | the zone's names |
 | your machine (the DNS server) | your NTP servers | 123 | the clock |
 | your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (step 6) |
+| your machine (laptop or jump box) | the Supervisor's address (in the Supervisor kubeconfig) | 443 | kubectl (step 6, a vSphere Namespace) |
 
 ## Before you start
 
@@ -513,6 +516,12 @@ Set `KEY_NAME` to the cluster's and the namespace's name, joined by `-` (62 char
 administrator's `kubectl --kubeconfig <admin file> config view --minify -o 'jsonpath={.clusters[0].cluster.server}'` prints, without
 `https://`.
 
+For a vSphere Namespace on the Supervisor ([ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca)), set `VSPHERE_NAMESPACE`
+and `APP_NAMESPACE` both to that vSphere Namespace, `VKS_CLUSTER` to `supervisor` and `KEY_NAME` to `supervisor-<that vSphere Namespace>`.
+`VKS_API` is what the namespace's user sends you: the output of `kubectl --kubeconfig <Supervisor kubeconfig> config view --minify -o
+'jsonpath={.clusters[0].cluster.server}'`, without `https://`, with `:443` added when it names no port.
+<!-- UNVERIFIED: whether the Supervisor kubeconfig's server names a port (":443" added when it does not); the lab measures it. -->
+
 <details>
 <summary><b>Root shell on the DNS server (bash or zsh)</b></summary>
 
@@ -743,6 +752,10 @@ over ssh and write it, on your own machine. *What you accept* above says who can
 
 The key passes your machine: it is in the memory of the program that runs the block, and in no file, command line or shell history. Close the
 terminal afterwards. Whoever controls your machine, or has the ssh key you use, can read it.
+
+For a vSphere Namespace on the Supervisor (ArgoCD's certificate), the cluster administrator's blocks are not needed: run *Let your login read
+the key*, then [Hand the key to a vSphere Namespace (Supervisor)](#hand-the-key-to-a-vsphere-namespace-supervisor), then *Take the reading
+away again*.
 
 You need, besides the Prerequisites:
 
@@ -1322,6 +1335,161 @@ $BIND_DIR = "/etc/bind"
 
 A Challenge that failed with `dns: bad authentication` meanwhile stays until the app team releases it (no guide yet).
 
+### Hand the key to a vSphere Namespace (Supervisor)
+
+Run this once for a key of a vSphere Namespace on the Supervisor ([ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca)),
+after *Let your login read the key*, and again after [Change a key](#change-a-key) with `REPLACE` set to `yes`. Whoever runs it needs **Can
+edit** on the vSphere Namespace and the login on the DNS server that *Let your login read the key* names: the DNS administrator with that
+role, or the namespace's user with your leave (everyone with **Can edit** there can read the Secret anyway). It stops if the Supervisor
+kubeconfig is of another address than `VKS_API`. It then reads the key and its record from the DNS server over ssh, refuses anything that is
+not exactly this namespace's record and one whole key, and creates the Secret `KEY_NAME` in the vSphere Namespace with the key under
+`secret`. It reads the Secret back and compares it with what it sent, and prints neither. A Secret of that name that holds the same key is
+kept; one that holds another value is replaced only with `REPLACE="yes"`. The key goes to kubectl on its input: it is in no file and no
+command line. Set `DNS_SSH` to the login on the DNS server, `VSPHERE_NAMESPACE`, `KEY_NAME` and `VKS_API` as in step 4.
+
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
+
+```sh
+DNS_SSH="alice@192.0.2.10"
+SUPERVISOR_CONTEXT="supervisor"
+SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
+VSPHERE_NAMESPACE="my-namespace"
+KEY_NAME="supervisor-my-namespace"
+VKS_API="192.0.2.50:443"
+REPLACE="no"
+BIND_DIR="/etc/bind"
+
+(
+  set +ax
+  unset VKS_TEXT VKS_VALUE VKS_B64 VKS_BACK VKS_HAVE VKS_VERB
+  if [ "$(printf '%s\n' "$KEY_NAME" "$VSPHERE_NAMESPACE" | LC_ALL=C grep -Exc '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?')" != 2 ] || ! printf '%s\n' "$BIND_DIR" | LC_ALL=C grep -Ex '(/[A-Za-z0-9_.-]+)+' >/dev/null || [ "$(printf '%s\n' "$VKS_API" | LC_ALL=C grep -Exc '[a-z0-9.-]+:[0-9]{1,5}')" != 1 ]; then
+    echo "FAILED: a name is empty or holds more than a-z, 0-9 and -, BIND_DIR is not a plain path, or VKS_API is not host:port; nothing was changed"
+  elif [ "$KEY_NAME" != "supervisor-$VSPHERE_NAMESPACE" ] && ! printf '%s\n' "$KEY_NAME" | LC_ALL=C grep -Ex "supervisor-$VSPHERE_NAMESPACE-[2-9]" >/dev/null; then
+    echo "FAILED: KEY_NAME is not supervisor-$VSPHERE_NAMESPACE; nothing was changed"
+  elif [ "$REPLACE" != no ] && [ "$REPLACE" != yes ]; then
+    echo "FAILED: REPLACE is yes or no; nothing was changed"
+  elif ! command -v kubectl >/dev/null 2>&1; then
+    echo "MISSING: kubectl (KUBECTL.md)"
+  elif ! command -v ssh >/dev/null 2>&1; then
+    echo "MISSING: ssh"
+  elif [ ! -s "$SUPERVISOR_KUBECONFIG" ]; then
+    echo "FAILED: $SUPERVISOR_KUBECONFIG is not there (SUPERVISOR-LOGIN.md); nothing was changed"
+  elif ! API="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" config view --minify -o 'jsonpath={.clusters[0].cluster.server}' </dev/null)" || { [ "$API" != "https://$VKS_API" ] && [ "$API" != "https://${VKS_API%:443}" ]; }; then
+    printf '%s\n' "$API"
+    echo "FAILED: $SUPERVISOR_KUBECONFIG is not for https://$VKS_API (its address is above); nothing was changed"
+  elif ! VKS_HAVE="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "$KEY_NAME" --ignore-not-found -o name </dev/null)"; then
+    echo "FAILED: the Secrets of $VSPHERE_NAMESPACE were not read (read the error above); nothing was changed"
+  elif ! VKS_TEXT="$(ssh -n -T -o BatchMode=yes -o ConnectTimeout=20 -- "$DNS_SSH" "sudo -n /usr/bin/cat $BIND_DIR/acme/owners/$KEY_NAME.owner $BIND_DIR/acme/keys/$KEY_NAME.conf")"; then
+    echo "FAILED: the key was not read from the DNS server, or not to its end (read the error above); nothing was changed"
+  elif VKS_VALUE="${VKS_TEXT##*secret }"; VKS_VALUE="${VKS_VALUE#?}"; VKS_VALUE="${VKS_VALUE%?????}"; [ "${#VKS_VALUE}" != 44 ] || ! printf '%s\n' "$VKS_VALUE" | LC_ALL=C grep -Ex '[A-Za-z0-9+/]{43}=' >/dev/null; then
+    echo "FAILED: the DNS server did not send a whole key (44 characters); nothing was changed"
+  elif [ "$VKS_TEXT" != "$(printf '%s %s supervisor %s %s\nkey "%s" {\n\talgorithm hmac-sha256;\n\tsecret "%s";\n};' "$KEY_NAME" "$VSPHERE_NAMESPACE" "$VSPHERE_NAMESPACE" "$VKS_API" "$KEY_NAME" "$VKS_VALUE")" ]; then
+    echo "FAILED: the DNS server's record is not for $VSPHERE_NAMESPACE on the Supervisor at $VKS_API, or the key file is not step 4's; nothing was changed"
+  elif VKS_B64="$(printf '%s' "$VKS_VALUE" | base64 | tr -d '\n')"; [ "${#VKS_B64}" != 60 ]; then
+    echo "FAILED: base64 did not work on this machine; nothing was changed"
+  elif [ -n "$VKS_HAVE" ] && ! VKS_BACK="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "$KEY_NAME" -o 'jsonpath={.data.secret}' </dev/null)"; then
+    echo "FAILED: the Secret $KEY_NAME is there and was not read (read the error above); nothing was changed"
+  elif [ -n "$VKS_HAVE" ] && [ "$VKS_BACK" = "$VKS_B64" ]; then
+    echo "kept: the Secret $KEY_NAME in $VSPHERE_NAMESPACE holds the key already"
+  elif [ -n "$VKS_HAVE" ] && [ "$REPLACE" != yes ]; then
+    echo "FAILED: the Secret $KEY_NAME in $VSPHERE_NAMESPACE is there and holds another value; nothing was changed"
+  elif VKS_VERB=create; [ -z "$VKS_HAVE" ] || VKS_VERB=replace; ! printf '{"apiVersion":"v1","kind":"Secret","metadata":{"name":"%s","namespace":"%s"},"type":"Opaque","data":{"secret":"%s"}}\n' "$KEY_NAME" "$VSPHERE_NAMESPACE" "$VKS_B64" \
+      | kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" "$VKS_VERB" -f - -o name; then
+    echo "FAILED: the Secret $KEY_NAME was not written (read the error above)"
+  elif ! VKS_BACK="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$VSPHERE_NAMESPACE" get secret "$KEY_NAME" -o 'jsonpath={.data.secret}' </dev/null)"; then
+    echo "FAILED: the Secret $KEY_NAME was written and not read back (read the error above): run this block again"
+  elif [ "${#VKS_BACK}" != 60 ] || [ "$VKS_BACK" != "$VKS_B64" ]; then
+    echo "FAILED: the Secret $KEY_NAME does NOT hold the key that was sent"
+  else
+    echo "ok: the Secret $KEY_NAME in $VSPHERE_NAMESPACE holds the key (44 characters)"
+  fi
+)
+```
+
+</details>
+
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
+
+```powershell
+$DNS_SSH = "alice@192.0.2.10"
+$SUPERVISOR_CONTEXT = "supervisor"
+$SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
+$VSPHERE_NAMESPACE = "my-namespace"
+$KEY_NAME = "supervisor-my-namespace"
+$VKS_API = "192.0.2.50:443"
+$REPLACE = "no"
+$BIND_DIR = "/etc/bind"
+
+& {
+  $NAME = '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z'
+  $NL = [string][char]10; $TAB = [string][char]9
+  $OutputEncoding = [Text.Encoding]::ASCII
+  $SV = @('--kubeconfig', $SUPERVISOR_KUBECONFIG, '-n', $VSPHERE_NAMESPACE)
+  if ($KEY_NAME -cnotmatch $NAME -or $VSPHERE_NAMESPACE -cnotmatch $NAME -or $BIND_DIR -cnotmatch '^(/[A-Za-z0-9_.-]+)+\z' -or $VKS_API -cnotmatch '^[a-z0-9.-]+:[0-9]{1,5}\z') {
+    "FAILED: a name is empty or holds more than a-z, 0-9 and -, BIND_DIR is not a plain path, or VKS_API is not host:port; nothing was changed"; return
+  }
+  if ($KEY_NAME -cnotmatch "^supervisor-$VSPHERE_NAMESPACE(-[2-9])?\z") { "FAILED: KEY_NAME is not supervisor-${VSPHERE_NAMESPACE}; nothing was changed"; return }
+  if ($REPLACE -cne 'no' -and $REPLACE -cne 'yes') { "FAILED: REPLACE is yes or no; nothing was changed"; return }
+  if (-not (Get-Command kubectl -ErrorAction SilentlyContinue)) { "MISSING: kubectl (KUBECTL.md)"; return }
+  if (-not (Get-Command ssh -ErrorAction SilentlyContinue)) { "MISSING: ssh"; return }
+  if (-not (Test-Path -LiteralPath $SUPERVISOR_KUBECONFIG -PathType Leaf)) { "FAILED: $SUPERVISOR_KUBECONFIG is not there (SUPERVISOR-LOGIN.md); nothing was changed"; return }
+  $global:LASTEXITCODE = $null; $API = [string]($null | kubectl --kubeconfig $SUPERVISOR_KUBECONFIG config view --minify -o 'jsonpath={.clusters[0].cluster.server}')
+  if ($LASTEXITCODE -ne 0 -or ($API -cne "https://$VKS_API" -and $API -cne ('https://' + ($VKS_API -creplace ':443\z', '')))) { $API; "FAILED: $SUPERVISOR_KUBECONFIG is not for https://$VKS_API (its address is above); nothing was changed"; return }
+  $global:LASTEXITCODE = $null; $HAVE = [string]($null | kubectl @SV get secret $KEY_NAME --ignore-not-found -o name)
+  if ($LASTEXITCODE -ne 0) { "FAILED: the Secrets of $VSPHERE_NAMESPACE were not read (read the error above); nothing was changed"; return }
+  $global:LASTEXITCODE = $null
+  $TEXT = [string]::Join($NL, @(ssh -n -T -o BatchMode=yes -o ConnectTimeout=20 '--' $DNS_SSH "sudo -n /usr/bin/cat $BIND_DIR/acme/owners/$KEY_NAME.owner $BIND_DIR/acme/keys/$KEY_NAME.conf"))
+  if ($LASTEXITCODE -ne 0) { "FAILED: the key was not read from the DNS server, or not to its end (read the error above); nothing was changed"; return }
+  if (-not [regex]::IsMatch($TEXT, 'secret "[A-Za-z0-9+/]{43}=";\n\};\z')) { "FAILED: the DNS server did not send a whole key (44 characters); nothing was changed"; return }
+  $VALUE = $TEXT.Substring($TEXT.Length - 49, 44)
+  if ($TEXT -cne ("$KEY_NAME $VSPHERE_NAMESPACE supervisor $VSPHERE_NAMESPACE $VKS_API" + $NL + 'key "' + $KEY_NAME + '" {' + $NL + $TAB + 'algorithm hmac-sha256;' + $NL + $TAB + 'secret "' + $VALUE + '";' + $NL + '};')) {
+    "FAILED: the DNS server's record is not for $VSPHERE_NAMESPACE on the Supervisor at $VKS_API, or the key file is not step 4's; nothing was changed"; return
+  }
+  $B64 = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($VALUE))
+  $VERB = 'create'
+  if ($HAVE) {
+    $global:LASTEXITCODE = $null; $BACK = [string]($null | kubectl @SV get secret $KEY_NAME -o 'jsonpath={.data.secret}')
+    if ($LASTEXITCODE -ne 0) { "FAILED: the Secret $KEY_NAME is there and was not read (read the error above); nothing was changed"; return }
+    if ($BACK -ceq $B64) { "kept: the Secret $KEY_NAME in $VSPHERE_NAMESPACE holds the key already"; return }
+    if ($REPLACE -cne 'yes') { "FAILED: the Secret $KEY_NAME in $VSPHERE_NAMESPACE is there and holds another value; nothing was changed"; return }
+    $VERB = 'replace'
+  }
+  $global:LASTEXITCODE = $null
+  '{"apiVersion":"v1","kind":"Secret","metadata":{"name":"' + $KEY_NAME + '","namespace":"' + $VSPHERE_NAMESPACE + '"},"type":"Opaque","data":{"secret":"' + $B64 + '"}}' | kubectl @SV $VERB -f - -o name
+  if ($LASTEXITCODE -ne 0) { "FAILED: the Secret $KEY_NAME was not written (read the error above)"; return }
+  $global:LASTEXITCODE = $null; $BACK = [string]($null | kubectl @SV get secret $KEY_NAME -o 'jsonpath={.data.secret}')
+  if ($LASTEXITCODE -ne 0) { "FAILED: the Secret $KEY_NAME was written and not read back (read the error above): run this block again"; return }
+  if ($BACK.Length -ne 60 -or $BACK -cne $B64) { "FAILED: the Secret $KEY_NAME does NOT hold the key that was sent"; return }
+  "ok: the Secret $KEY_NAME in $VSPHERE_NAMESPACE holds the key (44 characters)"
+}
+```
+
+</details>
+
+<!-- NOT RUN -->
+**Expect:** `secret/supervisor-my-namespace`, then `ok: the Secret supervisor-my-namespace in my-namespace holds the key (44 characters)`. Run
+again: `kept: the Secret … holds the key already`. With `REPLACE="yes"` after *Change a key*: `secret/supervisor-my-namespace`, then the
+same `ok:` line. Then tell the namespace's user the DNS server's address, the key's name, which is also the Secret's, and the granted name.
+
+**If not:**
+- `FAILED: … is not for https://…`: the Supervisor kubeconfig names another address than step 4 recorded. Set `VKS_API` to what the
+  namespace's user sent for step 4; change nothing in the record to get past this.
+- `FAILED: KEY_NAME is not …`: the key's name is `supervisor-` and the vSphere Namespace's name (with `-2` to `-9` if step 4 said so).
+- `FAILED: … is there and holds another value`: after *Change a key*, set `REPLACE="yes"` and run the block again. Otherwise ask the
+  namespace's user what that Secret is first.
+- `FAILED: the DNS server's record is not for …`: step 4 was run with other values: for a vSphere Namespace, `VKS_CLUSTER` is `supervisor`,
+  and `VSPHERE_NAMESPACE` and `APP_NAMESPACE` are both the vSphere Namespace.
+- `Permission denied (publickey…)`, `Host key verification failed`, `sudo: …`, `No such file or directory` or `FAILED: the DNS server did not
+  send a whole key`: as in [Hand the key over the first time](#hand-the-key-over-the-first-time-dns-administrator).
+- `FAILED: … written and not read back`: run the block again; it then says `kept:`.
+- `FAILED: … does NOT hold the key that was sent`: something on the Supervisor changes Secrets as they are made; ask the vSphere administrator.
+- `Forbidden`: your SSO user has no **Can edit** on the vSphere Namespace. `Unauthorized`: [Renew the Supervisor
+  login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login), then run the block again.
+- `field is immutable`: the Secret there is not this guide's (another type, or made immutable): ask the namespace's user to delete it, then
+  run the block again.
+
 ### Take the reading away again (root on the DNS server)
 
 Run this after the hand-over if `DNS_USER` should not be able to read the key without a password any more, and when the key is revoked. It deletes
@@ -1489,7 +1657,9 @@ who finds what was issued for the key's names ([ACME-CA.md step 10](ACME-CA.md#1
 Run this when a key may have been copied, or someone who could read it has left. It replaces the secret under the same name: the old one
 is refused as soon as `named` has loaded the new one, and records in the zone stay. The namespace's certificates cannot renew until the
 new key is in its Secret, so: wait until the namespace has no open Challenge, run this, at once
-[Put a changed key in the Secret](#put-a-changed-key-in-the-secret-dns-administrator) (step 6), then have the app team check its Issuer.
+[Put a changed key in the Secret](#put-a-changed-key-in-the-secret-dns-administrator) (step 6; for a vSphere Namespace on the Supervisor,
+[Hand the key to a vSphere Namespace (Supervisor)](#hand-the-key-to-a-vsphere-namespace-supervisor) with `REPLACE="yes"`), then have the
+app team check its Issuer.
 No order is without a gap. Set `KEY_NAME`.
 
 <details>

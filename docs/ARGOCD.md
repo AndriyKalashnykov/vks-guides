@@ -20,7 +20,15 @@ blocks) and one that holds the VKS cluster (`VSPHERE_NAMESPACE`). They can be th
 - three free load-balancer addresses: one for ArgoCD (step 3), one for the VKS cluster's API
   (step 6), one for the test app (step 8);
 - for step 6: a vSphere Namespace that offers `best-effort-medium`, with about 84 GB of storage
-  free.
+  free;
+- for step 12: your organization's ACME CA ([CERTIFICATES.md](CERTIFICATES.md), option A) and its
+  root CA certificate in a file; a DNS key that may write only
+  `_acme-challenge.<ArgoCD host name>`, in a Secret of `ARGOCD_NAMESPACE` with the key under
+  `secret`, from your DNS administrator, with the key's name and the DNS server's address
+  ([ACME-DNS.md, Hand the key to a vSphere Namespace](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor));
+  openssl 3 or later. On macOS the built-in `openssl`
+  (LibreSSL) lacks what 12.4 uses: install OpenSSL 3 with Homebrew (`brew install openssl@3`) and,
+  in each terminal you use for step 12, run `PATH="$(brew --prefix openssl@3)/bin:$PATH"`.
 
 Written for ArgoCD Service 1.3.0 on VCF 9.1.1 with VKS 3.8.
 
@@ -29,17 +37,21 @@ the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-firewall)):
 
 | from | to | port | for |
 |---|---|---|---|
-| your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor login (steps 1, 3 to 11) |
+| your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor login (steps 1, 3 to 12) |
 | your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (step 8) |
 | your browser | `support.broadcom.com` | 443 | downloading the service manifest (steps 2, 10.2) |
 | your browser | vCenter (the vSphere Client) | 443 | steps 2, 10.2 and 11 |
 | the Supervisor | `projects.packages.broadcom.com` | 443 | ArgoCD's images, with the `legacy` manifest (steps 2, 3, 10.2, 10.3) |
 | your browser | ArgoCD's address (step 4) | 443 | ArgoCD's web page |
-| your machine (laptop or jump box) | ArgoCD's address (step 4) | 443 | asking ArgoCD its version (step 10.3) |
+| your machine (laptop or jump box) | ArgoCD's address (step 4) | 443 | asking ArgoCD its version (step 10.3), checking its certificate (steps 12.4 and 12.5) |
 | ArgoCD, on the Supervisor | `github.com` | 443 | reading this repository (steps 6, 8) |
 | ArgoCD, on the Supervisor | the VKS cluster's API address | 6443 | deploying the test app (steps 7, 8) |
 | the VKS cluster's nodes | `docker.io` | 443 | the test app's image (step 8) |
 | your machine (laptop or jump box) | the test app's address (step 8) | 80 | checking that the app answers |
+| the Supervisor (cert-manager) | your ACME CA | 443 | requesting ArgoCD's certificate (step 12) |
+| the Supervisor (cert-manager) | the Supervisor's DNS servers | 53 | finding your zone's name server (step 12) |
+| the Supervisor (cert-manager) | your DNS server | 53 | writing and checking the challenge record (step 12) |
+| your ACME CA | your DNS server | 53 | reading the challenge record (step 12) |
 
 ## 1. Check for an ArgoCD you have
 
@@ -270,8 +282,7 @@ Run this once step 1 shows your instance `Ready`: in ArgoCD's web page you watch
 ArgoCD deploys. This only reads, and prints what you need to log in there:
 
 - its address;
-- the fingerprint of its certificate. Unless you gave ArgoCD one in `argocd-server-tls`, ArgoCD
-  made the certificate itself, so your browser cannot check it and warns. Comparing the
+- the fingerprint of its certificate. Unless you gave ArgoCD one (step 12), ArgoCD made the certificate itself, so your browser cannot check it and warns. Comparing the
   fingerprint shows that you reached your ArgoCD;
 - the first password of the user `admin`, to log in with.
 
@@ -342,6 +353,8 @@ Remove-Variable PASS
 password on a line of its own.
 
 1. Open the address in your browser. It warns, for example *Your connection is not private*.
+   After step 12, open `https://<ArgoCD host name>` instead: with your root CA trusted, it does
+   not warn.
 2. Open the certificate (Chrome: **Not secure** → **Certificate details**). Compare its
    **SHA-256** fingerprint of the **Certificate** (not the **Public Key**) with the printed one,
    ignoring colons and upper/lower case.
@@ -1900,9 +1913,930 @@ administrator must run this.
 **Expect:** the row disappears from the Supervisor's services; after 2, *'ArgoCD Service'
 successfully deleted.*
 
+## 12. Use a certificate from your ACME CA
+
+Do this when your organization runs an ACME CA ([CERTIFICATES.md](CERTIFICATES.md), option A).
+You get ArgoCD's web page with a certificate from your own CA, which a browser that trusts your
+root CA opens without a warning. ACME is the protocol such a CA speaks: a program proves that it
+controls a name, then the CA signs a certificate for it. Here that program is the Supervisor's
+cert-manager, and ArgoCD serves a copy of the certificate. Nothing else is installed on the
+Supervisor for this: cert-manager is part of the Supervisor (it signs as
+`system:serviceaccount:vmware-system-cert-manager:cert-manager`); the CA Cluster Issuer Supervisor
+Service is option B ([CA-CLUSTERISSUER.md](CA-CLUSTERISSUER.md)) and is not needed.
+<!-- MEASURED: run1.log (lab evidence, 2026-12-07) -->
+[ACME-ARGOCD.md](ACME-ARGOCD.md) puts this step in order with the work of the CA and DNS
+administrators.
+
+The order of work:
+
+- the CA administrator gives you the CA's ACME directory address, the one address of the CA that
+  cert-manager starts from (with [ACME-CA.md](ACME-CA.md):
+  `https://ca.k8s.example.com/acme/acme/directory`), and the root CA's certificate file;
+- the DNS administrator gives `ARGOCD_NAMESPACE` a DNS key for ArgoCD's host name
+  ([ACME-DNS.md, Hand the key to a vSphere Namespace](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor));
+- you, with **Namespaces Edit** on `ARGOCD_NAMESPACE`, run 12.1 to 12.4;
+- after 12.4, the DNS administrator adds a record that points the host name to ArgoCD's address
+  (step 1, or the one 12.4 prints);
+- after each renewal by cert-manager, you run 12.5: ArgoCD does not take a renewed certificate by
+  itself.
+
+### 12.1 Create the Issuer
+
+Run this once for the vSphere Namespace, before 12.2. cert-manager proves a name with the dns-01
+challenge: it writes a TXT record `_acme-challenge.<name>` into your zone, and the CA checks that
+record before it signs. The DNS key (a TSIG key) lets cert-manager write only that record on your
+DNS server. An Issuer tells cert-manager where and how to ask for certificates. The block checks
+your root CA file and the DNS key's Secret, then creates the Issuer `acme-issuer` in
+`ARGOCD_NAMESPACE`: where your ACME CA is, which root CA signs the CA's address, and to prove names
+under `DNS_ZONE` with the DNS key. `enableDurationFeature` makes cert-manager ask the CA for the
+life that a Certificate's `duration` names; 12.2 names none, so your CA decides the life (30 days
+with [ACME-CA.md](ACME-CA.md)).
+cert-manager then opens an account at the CA and keeps its key in the Secret
+`acme-issuer-account`. Set `ACME_SERVER` to your CA's ACME directory address, `ROOT_CA_FILE` to
+your root CA's certificate, `DNS_ZONE` to the zone, and `DNS_SERVER` (address and port) and
+`KEY_NAME` (also the Secret's name) to what the DNS administrator told you.
+
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
+
+```sh
+SUPERVISOR_CONTEXT="supervisor"
+SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
+ARGOCD_NAMESPACE="my-namespace"
+ACME_SERVER="https://ca.k8s.example.com/acme/acme/directory"
+ROOT_CA_FILE="$HOME/root.crt"
+DNS_ZONE="k8s.example.com"
+DNS_SERVER="192.0.2.10:53"
+KEY_NAME="supervisor-my-namespace"
+
+if ! openssl x509 -in "$ROOT_CA_FILE" -noout 2>/dev/null; then
+  echo "FAILED: $ROOT_CA_FILE is not a certificate file (PEM); nothing was changed"
+elif ! HAS="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret "$KEY_NAME" -o go-template='{{with .data}}{{if .secret}}ok{{end}}{{end}}')"; then
+  echo "FAILED: cannot read the Secret $KEY_NAME (see the error above); nothing was changed"
+elif [ "$HAS" != ok ]; then
+  echo "FAILED: the Secret $KEY_NAME holds no DNS key; ask the DNS administrator; nothing was changed"
+elif ! CA_B64="$(openssl base64 -A -in "$ROOT_CA_FILE")" || [ -z "$CA_B64" ]; then
+  echo "FAILED: cannot read $ROOT_CA_FILE; nothing was changed"
+elif kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" apply -f - <<EOF
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: acme-issuer
+spec:
+  acme:
+    server: "${ACME_SERVER}"
+    caBundle: "${CA_B64}"
+    enableDurationFeature: true
+    privateKeySecretRef:
+      name: acme-issuer-account
+    solvers:
+      - selector:
+          dnsZones:
+            - "${DNS_ZONE}"
+        dns01:
+          rfc2136:
+            nameserver: "${DNS_SERVER}"
+            tsigAlgorithm: HMACSHA256
+            tsigKeyName: "${KEY_NAME}"
+            tsigSecretSecretRef:
+              name: "${KEY_NAME}"
+              key: secret
+EOF
+then
+  kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" wait --for=condition=Ready issuer/acme-issuer --timeout=2m
+fi
+```
+
+</details>
+
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
+
+```powershell
+$SUPERVISOR_CONTEXT = "supervisor"
+$SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
+$ARGOCD_NAMESPACE = "my-namespace"
+$ACME_SERVER = "https://ca.k8s.example.com/acme/acme/directory"
+$ROOT_CA_FILE = "$HOME\root.crt"
+$DNS_ZONE = "k8s.example.com"
+$DNS_SERVER = "192.0.2.10:53"
+$KEY_NAME = "supervisor-my-namespace"
+
+$global:LASTEXITCODE = $null
+$HAS = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret $KEY_NAME -o go-template='{{with .data}}{{if .secret}}ok{{end}}{{end}}'
+$RC = $LASTEXITCODE
+if (-not (Test-Path -LiteralPath $ROOT_CA_FILE -PathType Leaf) -or (Get-Content -Raw -LiteralPath $ROOT_CA_FILE) -notmatch '-----BEGIN CERTIFICATE-----') {
+  "FAILED: $ROOT_CA_FILE is not a certificate file (PEM); nothing was changed"
+} elseif ($RC -ne 0) {
+  "FAILED: cannot read the Secret $KEY_NAME (see the error above); nothing was changed"
+} elseif ($HAS -ne 'ok') {
+  "FAILED: the Secret $KEY_NAME holds no DNS key; ask the DNS administrator; nothing was changed"
+} else {
+  $CA_B64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $ROOT_CA_FILE).Path))
+  $global:LASTEXITCODE = $null
+  @"
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: acme-issuer
+spec:
+  acme:
+    server: "${ACME_SERVER}"
+    caBundle: "${CA_B64}"
+    enableDurationFeature: true
+    privateKeySecretRef:
+      name: acme-issuer-account
+    solvers:
+      - selector:
+          dnsZones:
+            - "${DNS_ZONE}"
+        dns01:
+          rfc2136:
+            nameserver: "${DNS_SERVER}"
+            tsigAlgorithm: HMACSHA256
+            tsigKeyName: "${KEY_NAME}"
+            tsigSecretSecretRef:
+              name: "${KEY_NAME}"
+              key: secret
+"@ | kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE apply -f -
+  if ($LASTEXITCODE -eq 0) {
+    kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE wait --for=condition=Ready issuer/acme-issuer --timeout=2m
+  }
+}
+```
+
+</details>
+
+**Expect:** `issuer.cert-manager.io/acme-issuer created` (`unchanged` on a second run), then
+`issuer.cert-manager.io/acme-issuer condition met`.
+
+**If not:**
+- `FAILED: … is not a certificate file`: set `ROOT_CA_FILE` to your root CA's certificate, the
+  file that starts with `-----BEGIN CERTIFICATE-----`.
+- `NotFound` for the Secret, or `FAILED: the Secret … holds no DNS key`: `KEY_NAME` is not the
+  Secret's name, or the key is not in this namespace yet: ask the DNS administrator
+  ([ACME-DNS.md, Hand the key to a vSphere Namespace](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor)).
+- `timed out waiting for the condition`: `kubectl --kubeconfig <Supervisor kubeconfig> -n
+  <namespace> describe issuer acme-issuer` shows why. An `x509:` error: `ROOT_CA_FILE` is not the
+  root CA that signed the address in `ACME_SERVER`. A connection error: the Supervisor cannot
+  reach your CA (Prerequisites table).
+- `Unauthorized`: run [Renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login), then this
+  block again. `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+
+### 12.2 Request the certificate
+
+Run this after 12.1 printed `condition met`. A Certificate tells cert-manager what to ask for; it
+also renews the certificate before it ends. This one asks for `ARGOCD_HOST`, a name under
+`DNS_ZONE` that the DNS administrator granted to the key. cert-manager writes a record into
+your zone, the CA reads it and signs, and cert-manager keeps the certificate and its key in the
+Secret `<instance>-custom-tls`. The block waits up to 5 minutes, then lists each part of the
+request. Set `ARGOCD_INSTANCE` as in step 4 and `ARGOCD_HOST` to ArgoCD's host name.
+
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
+
+```sh
+SUPERVISOR_CONTEXT="supervisor"
+SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
+ARGOCD_NAMESPACE="my-namespace"
+ARGOCD_INSTANCE="argocd-1"
+ARGOCD_HOST="argocd.k8s.example.com"
+
+if kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" apply -f - <<EOF
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ${ARGOCD_INSTANCE}-tls
+spec:
+  secretName: ${ARGOCD_INSTANCE}-custom-tls
+  issuerRef:
+    name: acme-issuer
+    kind: Issuer
+  commonName: ${ARGOCD_HOST}
+  dnsNames:
+    - ${ARGOCD_HOST}
+EOF
+then
+  kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" wait --for=condition=Ready "certificate/${ARGOCD_INSTANCE}-tls" --timeout=5m
+  kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get certificate,certificaterequest,order,challenge
+fi
+```
+
+</details>
+
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
+
+```powershell
+$SUPERVISOR_CONTEXT = "supervisor"
+$SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
+$ARGOCD_NAMESPACE = "my-namespace"
+$ARGOCD_INSTANCE = "argocd-1"
+$ARGOCD_HOST = "argocd.k8s.example.com"
+
+$global:LASTEXITCODE = $null
+@"
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ${ARGOCD_INSTANCE}-tls
+spec:
+  secretName: ${ARGOCD_INSTANCE}-custom-tls
+  issuerRef:
+    name: acme-issuer
+    kind: Issuer
+  commonName: ${ARGOCD_HOST}
+  dnsNames:
+    - ${ARGOCD_HOST}
+"@ | kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE apply -f -
+if ($LASTEXITCODE -eq 0) {
+  kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE wait --for=condition=Ready "certificate/${ARGOCD_INSTANCE}-tls" --timeout=5m
+  kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get certificate,certificaterequest,order,challenge
+}
+```
+
+</details>
+
+**Expect:** `certificate.cert-manager.io/<instance>-tls created`, then after about a minute
+`… condition met`, then the request's parts: the certificate `READY` `True` with `SECRET`
+`<instance>-custom-tls`, its certificaterequest `APPROVED` `True` and `READY` `True`, its order
+`STATE` `valid`, and no challenge left.
+
+**If not:**
+- `timed out waiting for the condition`: run the block's last `kubectl` line alone to see where the
+  request stands, or `kubectl --kubeconfig <Supervisor kubeconfig> -n <namespace> get challenge -w`
+  to watch it go from `pending` to `valid`.
+- A challenge that stays `pending`: `kubectl --kubeconfig <Supervisor kubeconfig> -n <namespace>
+  describe challenge` shows why. `dns: bad authentication`: the Secret holds another key than the
+  DNS server; another refusal from the DNS server: the key may not write that name. Ask the DNS
+  administrator. A connection error: the Supervisor cannot reach the DNS server (Prerequisites
+  table).
+- `Could not find the SOA record`: the Supervisor's DNS servers do not find your zone: ask the DNS
+  administrator to delegate it or forward it to the DNS server.
+- An order `invalid`: `kubectl --kubeconfig <Supervisor kubeconfig> -n <namespace> describe order`
+  shows the CA's reason. For a host name more than one label under `DNS_ZONE` (such as
+  `argocd.team.k8s.example.com`), your CA may sign only names one label under the zone: use one
+  such as `argocd.k8s.example.com`, or ask the CA administrator.
+- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+
+### 12.3 Copy the certificate for ArgoCD
+
+Run this after 12.2 printed `condition met`. It copies the certificate and its key from
+`<instance>-custom-tls` into a Secret of its own, the one 12.4 gives ArgoCD, and changes nothing
+else. The copy's name is `argocd-tls-` and the first 8 hex digits of the certificate's serial number,
+so each certificate gets a new name: 12.4, 12.5 and 12.6 work the name out the same way. It applies
+the copy server-side, so that the key is not also kept in an annotation.
+
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
+
+```sh
+SUPERVISOR_CONTEXT="supervisor"
+SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
+ARGOCD_NAMESPACE="my-namespace"
+ARGOCD_INSTANCE="argocd-1"
+
+if ! command -v jq >/dev/null 2>&1; then
+  echo "MISSING: jq (PREREQS.md)"
+elif ! J="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret "${ARGOCD_INSTANCE}-custom-tls" -o json)"; then
+  echo "FAILED: cannot read the Secret ${ARGOCD_INSTANCE}-custom-tls (see the error above); nothing was copied"
+else
+  SERIAL="$(printf '%s\n' "$J" | jq -r '.data["tls.crt"] // ""' | openssl base64 -d -A | openssl x509 -noout -serial 2>/dev/null)"
+  TLS_SECRET="argocd-tls-$(printf '%s\n' "${SERIAL#serial=}" | cut -c1-8 | tr 'A-F' 'a-f')"
+  if [ -z "$SERIAL" ] || ! C="$(printf '%s\n' "$J" | jq --arg n "$TLS_SECRET" 'if (.data["tls.crt"] // "") == "" or (.data["tls.key"] // "") == "" then error("no certificate") else . end | del(.metadata.uid, .metadata.resourceVersion, .metadata.creationTimestamp, .metadata.ownerReferences, .metadata.managedFields, .metadata.annotations, .metadata.labels) | .metadata.name = $n')"; then
+    echo "FAILED: the Secret ${ARGOCD_INSTANCE}-custom-tls holds no certificate yet; nothing was copied"
+  else
+    printf '%s\n' "$C" | kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" apply --server-side -f -
+  fi
+fi
+unset J C
+```
+
+</details>
+
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
+
+```powershell
+$SUPERVISOR_CONTEXT = "supervisor"
+$SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
+$ARGOCD_NAMESPACE = "my-namespace"
+$ARGOCD_INSTANCE = "argocd-1"
+
+$global:LASTEXITCODE = $null
+$J = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret "${ARGOCD_INSTANCE}-custom-tls" -o json
+if ($LASTEXITCODE -ne 0) {
+  "FAILED: cannot read the Secret ${ARGOCD_INSTANCE}-custom-tls (see the error above); nothing was copied"
+} else {
+  $S = $J | Out-String | ConvertFrom-Json
+  $SERIAL = ""
+  try { $SERIAL = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($S.data.'tls.crt')).SerialNumber -replace '^(00)+(?=.)', '' } catch { }
+  if (-not $SERIAL -or -not $S.data.'tls.key') {
+    "FAILED: the Secret ${ARGOCD_INSTANCE}-custom-tls holds no certificate yet; nothing was copied"
+  } else {
+    $TLS_SECRET = "argocd-tls-" + $SERIAL.Substring(0, [Math]::Min(8, $SERIAL.Length)).ToLower()
+    foreach ($F in 'uid', 'resourceVersion', 'creationTimestamp', 'ownerReferences', 'managedFields', 'annotations', 'labels') { $S.metadata.PSObject.Properties.Remove($F) }
+    $S.metadata.name = $TLS_SECRET
+    $S | ConvertTo-Json -Depth 20 | kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE apply --server-side -f -
+  }
+}
+Remove-Variable J, S -ErrorAction SilentlyContinue
+```
+
+</details>
+
+**Expect:** `secret/argocd-tls-<8 hex digits> serverside-applied` (also on a second run).
+
+**If not:**
+- `MISSING: jq`: install it ([PREREQS.md](PREREQS.md)).
+- `NotFound`, or `FAILED: … holds no certificate yet`: 12.2 has not finished; run its last
+  `kubectl` line.
+- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+- ArgoCD already serves an earlier certificate of this guide (cert-manager renewed it): run 12.5
+  instead of this step and 12.4; 12.5 also deletes the earlier copy.
+
+### 12.4 Give ArgoCD the certificate
+
+Run this after 12.3. The instance's `spec.server.tlsCert.secretRef` names the Secret whose
+certificate ArgoCD serves. The block works out the name of 12.3's copy from the certificate in
+`<instance>-custom-tls`, and stops when that copy is missing. It creates the instance
+`ARGOCD_INSTANCE` with ArgoCD's host name and the copy, or patches both into the instance you have
+and keeps the rest. It waits until the Supervisor has rolled ArgoCD out, then connects to ArgoCD's address as
+`ARGOCD_HOST`, checks the certificate with your root CA only, and compares its serial number with
+the one 12.2 issued. Set `ARGOCD_VERSION` as in step 3 (used only for a new instance), and
+`ROOT_CA_FILE` as in 12.1.
+
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
+
+```sh
+SUPERVISOR_CONTEXT="supervisor"
+SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
+ARGOCD_NAMESPACE="my-namespace"
+ARGOCD_INSTANCE="argocd-1"
+ARGOCD_VERSION="3.5.3+vmware.1-vks.1"
+ARGOCD_HOST="argocd.k8s.example.com"
+ROOT_CA_FILE="$HOME/root.crt"
+
+SOURCE="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret "${ARGOCD_INSTANCE}-custom-tls" -o jsonpath='{.data.tls\.crt}' | openssl base64 -d -A | openssl x509 -noout -serial 2>/dev/null)"
+TLS_SECRET="argocd-tls-$(printf '%s\n' "${SOURCE#serial=}" | cut -c1-8 | tr 'A-F' 'a-f')"
+case "$(openssl s_client -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
+  *) OSSL=old ;;
+esac
+if [ "$OSSL" != ok ]; then
+  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites); nothing was changed"
+elif ! openssl x509 -in "$ROOT_CA_FILE" -noout 2>/dev/null; then
+  echo "FAILED: $ROOT_CA_FILE is not a certificate file (PEM); nothing was changed"
+elif [ -z "$SOURCE" ]; then
+  echo "FAILED: no certificate in the Secret ${ARGOCD_INSTANCE}-custom-tls (see any error above; 12.2 must have finished); nothing was changed"
+elif ! HAVE="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret "$TLS_SECRET" --ignore-not-found -o name)"; then
+  echo "FAILED: cannot read the Secret $TLS_SECRET (see the error above); nothing was changed"
+elif [ -z "$HAVE" ]; then
+  echo "FAILED: no copy $TLS_SECRET of the certificate $SOURCE: run 12.3 first; nothing was changed"
+elif ! V="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" --ignore-not-found -o jsonpath='{.spec.version}')"; then
+  echo "FAILED: cannot read the instance $ARGOCD_INSTANCE (see the error above); nothing was changed"
+elif [ -n "$V" ] && ! kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" patch argocd "$ARGOCD_INSTANCE" --type merge -p "spec: {url: 'https://$ARGOCD_HOST', server: {tlsCert: {secretRef: {name: $TLS_SECRET}}}}"; then
+  echo "FAILED: the instance was not changed (see the error above)"
+elif [ -z "$V" ] && ! kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" apply -f - <<EOF
+apiVersion: argocd-service.vsphere.vmware.com/v1alpha1
+kind: ArgoCD
+metadata:
+  name: ${ARGOCD_INSTANCE}
+spec:
+  version: "${ARGOCD_VERSION}"
+  url: https://${ARGOCD_HOST}
+  server:
+    tlsCert:
+      secretRef:
+        name: ${TLS_SECRET}
+EOF
+then
+  echo "FAILED: the instance was not created (see the error above)"
+else
+  GEN="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.metadata.generation}')"
+  STATE=""
+  for i in $(seq 60); do
+    STATE="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.status.observedGeneration} {.status.phase} {.status.externalIP}')"
+    case "$STATE" in "$GEN Ready "?*) break ;; esac
+    sleep 10
+  done
+  case "$STATE" in
+    "$GEN Ready "?*)
+      IP="${STATE#"$GEN Ready "}"
+      OUT="$(openssl s_client -connect "$IP:443" -servername "$ARGOCD_HOST" -verify_hostname "$ARGOCD_HOST" -verify_return_error -no-CApath -no-CAstore -CAfile "$ROOT_CA_FILE" </dev/null 2>&1)"; RC=$?
+      SERVED="$(printf '%s\n' "$OUT" | openssl x509 -noout -serial 2>/dev/null)"
+      if [ "$RC" -ne 0 ] || [ -z "$SERVED" ]; then
+        printf '%s\n' "$OUT" | grep -i 'error'
+        echo "FAILED: ArgoCD at $IP shows no certificate for $ARGOCD_HOST that your root CA signed"
+      elif [ "$SERVED" != "$SOURCE" ]; then
+        echo "FAILED: ArgoCD serves $SERVED, the issued certificate is $SOURCE; see 12.5"
+      else
+        echo "ok: ArgoCD at https://$IP serves the certificate of $ARGOCD_HOST that your root CA signed, $SERVED"
+      fi ;;
+    *) echo "NOT YET: $STATE (generation $GEN); run this block again in a few minutes" ;;
+  esac
+fi
+```
+
+</details>
+
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
+
+```powershell
+$SUPERVISOR_CONTEXT = "supervisor"
+$SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
+$ARGOCD_NAMESPACE = "my-namespace"
+$ARGOCD_INSTANCE = "argocd-1"
+$ARGOCD_VERSION = "3.5.3+vmware.1-vks.1"
+$ARGOCD_HOST = "argocd.k8s.example.com"
+$ROOT_CA_FILE = "$HOME\root.crt"
+
+$global:LASTEXITCODE = $null
+$CRT = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret "${ARGOCD_INSTANCE}-custom-tls" -o jsonpath='{.data.tls\.crt}'
+$SOURCE = ""
+if ($LASTEXITCODE -eq 0 -and $CRT) { try { $SOURCE = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($CRT)).SerialNumber } catch { } }
+$N = $SOURCE -replace '^(00)+(?=.)', ''
+$TLS_SECRET = "argocd-tls-" + $N.Substring(0, [Math]::Min(8, $N.Length)).ToLower()
+$HAVE = $null; $V = $null
+$global:LASTEXITCODE = $null
+if ($SOURCE) { $HAVE = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret $TLS_SECRET --ignore-not-found -o name }
+$RC = $LASTEXITCODE
+if ($HAVE -and $RC -eq 0) { $V = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE --ignore-not-found -o jsonpath='{.spec.version}'; $RC = $LASTEXITCODE }
+if (-not $SOURCE) {
+  "FAILED: no certificate in the Secret ${ARGOCD_INSTANCE}-custom-tls (see any error above; 12.2 must have finished); nothing was changed"
+} elseif ($RC -ne 0) {
+  "FAILED: cannot read the Secret $TLS_SECRET or the instance $ARGOCD_INSTANCE (see the error above); nothing was changed"
+} elseif (-not $HAVE) {
+  "FAILED: no copy $TLS_SECRET of the certificate serial=${SOURCE}: run 12.3 first; nothing was changed"
+} elseif (-not (Test-Path -LiteralPath $ROOT_CA_FILE -PathType Leaf)) {
+  "FAILED: not found: $ROOT_CA_FILE; nothing was changed"
+} else {
+  $ROOT = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path -LiteralPath $ROOT_CA_FILE).Path)
+  $global:LASTEXITCODE = $null
+  if ($V) {
+    kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE patch argocd $ARGOCD_INSTANCE --type merge -p "spec: {url: 'https://$ARGOCD_HOST', server: {tlsCert: {secretRef: {name: $TLS_SECRET}}}}"
+  } else {
+    @"
+apiVersion: argocd-service.vsphere.vmware.com/v1alpha1
+kind: ArgoCD
+metadata:
+  name: ${ARGOCD_INSTANCE}
+spec:
+  version: "${ARGOCD_VERSION}"
+  url: https://${ARGOCD_HOST}
+  server:
+    tlsCert:
+      secretRef:
+        name: ${TLS_SECRET}
+"@ | kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE apply -f -
+  }
+  if ($LASTEXITCODE -ne 0) {
+    "FAILED: the instance was not changed (see the error above)"
+  } else {
+    $GEN = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.metadata.generation}'
+    $STATE = ""
+    foreach ($i in 1..60) {
+      $STATE = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.status.observedGeneration} {.status.phase} {.status.externalIP}'
+      if ($STATE -like "$GEN Ready ?*") { break }
+      Start-Sleep -Seconds 10
+    }
+    if ($STATE -notlike "$GEN Ready ?*") {
+      "NOT YET: $STATE (generation $GEN); run this block again in a few minutes"
+    } else {
+      $IP = $STATE.Substring("$GEN Ready ".Length)
+      $script:SRV = $null; $script:SENT = @(); $script:ERRS = $null
+      $T = [Net.Sockets.TcpClient]::new()
+      try {
+        if (-not $T.ConnectAsync($IP, 443).Wait(20000)) { throw "no answer from ${IP}:443" }
+        $T.ReceiveTimeout = 20000
+        $S = [Net.Security.SslStream]::new($T.GetStream(), $false, { param($o, $c, $ch, $e) $script:SRV = [Security.Cryptography.X509Certificates.X509Certificate2]::new($c); $script:SENT = @($ch.ChainElements | ForEach-Object { $_.Certificate }); $script:ERRS = $e; $true })
+        $S.AuthenticateAsClient($ARGOCD_HOST)
+      } catch { "$_" } finally { $T.Close() }
+      $OK = $false
+      if ($script:SRV) {
+        $C = [Security.Cryptography.X509Certificates.X509Chain]::new()
+        $C.ChainPolicy.RevocationMode = 'NoCheck'
+        $C.ChainPolicy.VerificationFlags = 'AllowUnknownCertificateAuthority'
+        $C.ChainPolicy.ExtraStore.Add($ROOT) | Out-Null
+        foreach ($X in $script:SENT) { $C.ChainPolicy.ExtraStore.Add($X) | Out-Null }
+        $OK = $C.Build($script:SRV) -and $C.ChainElements[$C.ChainElements.Count - 1].Certificate.Thumbprint -eq $ROOT.Thumbprint -and -not ($script:ERRS -band [Net.Security.SslPolicyErrors]::RemoteCertificateNameMismatch)
+      }
+      if (-not $OK) {
+        "FAILED: ArgoCD at $IP shows no certificate for $ARGOCD_HOST that your root CA signed"
+      } elseif ($script:SRV.SerialNumber -ne $SOURCE) {
+        "FAILED: ArgoCD serves serial=$($script:SRV.SerialNumber), the issued certificate is serial=${SOURCE}; see 12.5"
+      } else {
+        "ok: ArgoCD at https://$IP serves the certificate of $ARGOCD_HOST that your root CA signed, serial=$SOURCE"
+      }
+    }
+  }
+}
+```
+
+</details>
+
+**Expect:** `argocd.argocd-service.vsphere.vmware.com/<instance> created` (`patched` for an
+instance you have, `patched (no change)` on a second run), then after one to a few minutes `ok: ArgoCD at https://<address> serves the
+certificate of <host name> that your root CA signed, serial=…`. Once the DNS administrator has
+added the record that points the host name to that address, open `https://<host name>` in a
+browser that trusts your root CA ([CERTIFICATES.md](CERTIFICATES.md#what-all-three-share),
+*Trust on the clients*): it does not warn. Before that record and that trust, the browser does not
+find the name, or warns.
+
+**If not:**
+- `FAILED: … shows no certificate … that your root CA signed`, after a `verify error` line:
+  `ARGOCD_HOST` is not the name of 12.2, or `ROOT_CA_FILE` is not the root of your ACME CA. After a
+  connection error: your machine cannot reach ArgoCD's address.
+- `FAILED: no certificate in the Secret …`: 12.2 has not finished; run its last `kubectl` line.
+- `FAILED: no copy … run 12.3 first`: run 12.3, then this block again. When ArgoCD already serves
+  an earlier certificate of this guide, run 12.5 instead.
+- `FAILED: ArgoCD serves …, the issued certificate is …`: ArgoCD has not taken the certificate yet,
+  or cert-manager has renewed it: run 12.5.
+- Signing in to ArgoCD through your identity provider fails with a redirect error: the instance now
+  has the address `https://<host name>`; ask the identity provider's administrator to allow
+  `https://<host name>/auth/callback` as a redirect URL.
+- `admission webhook … denied the request: spec.version …`: set `ARGOCD_VERSION` to a version from
+  step 3's list.
+- `admission webhook "vargocd-v1alpha1.kb.io" denied the request: only one ArgoCD CR is allowed per
+  namespace`: the namespace runs an instance under another name. Set `ARGOCD_INSTANCE` to the name
+  [step 1](#1-check-for-an-argocd-you-have) lists, and run 12.2, 12.3 and this block again with it.
+  Then delete what 12.2 and 12.3 made under the other name: `kubectl --kubeconfig <Supervisor
+  kubeconfig> -n <namespace> delete certificate <other name>-tls`, then `… delete secret <other
+  name>-custom-tls` and the `argocd-tls-…` Secret that the instance does not name.
+- `NOT YET`: run the block again; still not `Ready` after 15 minutes: `kubectl --kubeconfig
+  <Supervisor kubeconfig> -n <namespace> describe argocd <instance>` shows why.
+- `FAILED: this openssl is …`: install OpenSSL 3 (on macOS as in Prerequisites).
+- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+
+### 12.5 Renewal
+
+Run this after each renewal, before the certificate ArgoCD serves ends. cert-manager renews the
+certificate by itself and writes the new one into `<instance>-custom-tls`: by default when two
+thirds of its life have passed, so after about 20 days for a certificate of 30 days (your CA decides
+the life). ArgoCD (ArgoCD Service 1.3.0) does not take the renewed certificate by itself: it keeps
+serving the old one, also once that has ended, and browsers then refuse it; only 12.5 changes
+that. With 30 days, you have about 10 days from the renewal to run 12.5. To see when cert-manager
+renews next, run `kubectl --kubeconfig <Supervisor kubeconfig> -n <namespace> get certificate
+<instance>-tls -o jsonpath='{.status.renewalTime}'`, and put that time in your calendar; after
+it, 12.4 prints `FAILED: no copy … run 12.3 first`: run 12.5 instead.
+
+ArgoCD takes a renewed certificate only from a Secret with a new name. Never do any of these: each
+was tried, and ArgoCD kept serving the old certificate or the instance broke:
+
+- copying the renewed certificate into the Secret the instance already names;
+- restarting `argocd-server`, or adding an annotation to the instance;
+- pointing `secretRef` straight at `<instance>-custom-tls`: cert-manager renews that Secret in
+  place, and ArgoCD keeps the old certificate;
+- taking `tlsCert` out of the instance and letting cert-manager write `argocd-server-tls`: the
+  instance goes to phase `Failed`, and the ArgoCD Service keeps that Secret.
+
+The block reads which copy the instance names now, copies the renewed certificate into a new Secret
+named as in 12.3, and points the instance at it. It waits until ArgoCD serves the new certificate
+(checked with your root CA only, as in 12.4) and the instance is `Ready`, and only then deletes the
+copy the instance named before. Set `ARGOCD_HOST` as in 12.2 and `ROOT_CA_FILE` as in 12.1.
+
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
+
+```sh
+SUPERVISOR_CONTEXT="supervisor"
+SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
+ARGOCD_NAMESPACE="my-namespace"
+ARGOCD_INSTANCE="argocd-1"
+ARGOCD_HOST="argocd.k8s.example.com"
+ROOT_CA_FILE="$HOME/root.crt"
+
+case "$(openssl s_client -help 2>&1)" in
+  *-no-CAstore*) OSSL=ok ;;
+  *) OSSL=old ;;
+esac
+if ! command -v jq >/dev/null 2>&1; then
+  echo "MISSING: jq (PREREQS.md)"
+elif [ "$OSSL" != ok ]; then
+  echo "FAILED: this openssl is $(openssl version); it needs OpenSSL 3 or later (Prerequisites); nothing was changed"
+elif ! openssl x509 -in "$ROOT_CA_FILE" -noout 2>/dev/null; then
+  echo "FAILED: $ROOT_CA_FILE is not a certificate file (PEM); nothing was changed"
+elif ! OLD="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.spec.server.tlsCert.secretRef.name}')"; then
+  echo "FAILED: cannot read the instance $ARGOCD_INSTANCE (see the error above); nothing was changed"
+elif [ -z "$OLD" ]; then
+  echo "FAILED: the instance $ARGOCD_INSTANCE names no Secret of yours: run 12.3 and 12.4 first; nothing was changed"
+elif ! J="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get secret "${ARGOCD_INSTANCE}-custom-tls" -o json)"; then
+  echo "FAILED: cannot read the Secret ${ARGOCD_INSTANCE}-custom-tls (see the error above); nothing was changed"
+else
+  SERIAL="$(printf '%s\n' "$J" | jq -r '.data["tls.crt"] // ""' | openssl base64 -d -A | openssl x509 -noout -serial 2>/dev/null)"
+  NEW="argocd-tls-$(printf '%s\n' "${SERIAL#serial=}" | cut -c1-8 | tr 'A-F' 'a-f')"
+  if [ -z "$SERIAL" ] || ! C="$(printf '%s\n' "$J" | jq --arg n "$NEW" 'if (.data["tls.crt"] // "") == "" or (.data["tls.key"] // "") == "" then error("no certificate") else . end | del(.metadata.uid, .metadata.resourceVersion, .metadata.creationTimestamp, .metadata.ownerReferences, .metadata.managedFields, .metadata.annotations, .metadata.labels) | .metadata.name = $n')"; then
+    echo "FAILED: the Secret ${ARGOCD_INSTANCE}-custom-tls holds no certificate; nothing was changed"
+  elif ! printf '%s\n' "$C" | kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" apply --server-side -f -; then
+    echo "FAILED: the copy $NEW was not made (see the error above); nothing else was changed"
+  elif ! kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" patch argocd "$ARGOCD_INSTANCE" --type merge -p "spec: {server: {tlsCert: {secretRef: {name: $NEW}}}}"; then
+    echo "FAILED: the instance was not changed (see the error above); it still names $OLD"
+  else
+    GEN="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.metadata.generation}')"
+    STATE=""; IP=""; OUT=""; SERVED=""; RC=1
+    for i in $(seq 60); do
+      STATE="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.status.observedGeneration} {.status.phase} {.status.externalIP}')"
+      case "$STATE" in
+        "$GEN Ready "?*)
+          IP="${STATE#"$GEN Ready "}"
+          OUT="$(openssl s_client -connect "$IP:443" -servername "$ARGOCD_HOST" -verify_hostname "$ARGOCD_HOST" -verify_return_error -no-CApath -no-CAstore -CAfile "$ROOT_CA_FILE" </dev/null 2>&1)"; RC=$?
+          SERVED="$(printf '%s\n' "$OUT" | openssl x509 -noout -serial 2>/dev/null)"
+          if [ "$RC" -eq 0 ] && [ "$SERVED" = "$SERIAL" ]; then break; fi
+          case "$OUT" in *CONNECTED*) ;; *) break ;; esac ;;
+      esac
+      sleep 10
+    done
+    if [ "$RC" -eq 0 ] && [ "$SERVED" = "$SERIAL" ]; then
+      echo "ok: ArgoCD at https://$IP serves the renewed certificate of $ARGOCD_HOST that your root CA signed, $SERIAL, from the Secret $NEW"
+      if [ "$OLD" = "$NEW" ]; then
+        echo "nothing to delete: the instance already named $NEW"
+      elif ! CUR="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.spec.server.tlsCert.secretRef.name}')" || [ "$CUR" != "$NEW" ]; then
+        echo "FAILED: the instance does not name $NEW now (${CUR:-not readable}); $OLD was not deleted"
+      else
+        case "$OLD" in
+          argocd-tls-*) kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete secret "$OLD" --ignore-not-found ;;
+          *) echo "kept: $OLD, which this guide did not make; delete it when nothing uses it" ;;
+        esac
+      fi
+    elif [ -z "$IP" ]; then
+      echo "NOT YET: $STATE (generation $GEN); $OLD was not deleted; run this block again in a few minutes"
+    else
+      printf '%s\n' "$OUT" | grep -i 'error'
+      echo "FAILED: ArgoCD at $IP does not serve $SERIAL signed by your root CA yet (it serves ${SERVED:-nothing readable}); $OLD was not deleted"
+    fi
+  fi
+fi
+unset J C
+```
+
+</details>
+
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
+
+```powershell
+$SUPERVISOR_CONTEXT = "supervisor"
+$SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
+$ARGOCD_NAMESPACE = "my-namespace"
+$ARGOCD_INSTANCE = "argocd-1"
+$ARGOCD_HOST = "argocd.k8s.example.com"
+$ROOT_CA_FILE = "$HOME\root.crt"
+
+$global:LASTEXITCODE = $null
+$OLD = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.spec.server.tlsCert.secretRef.name}'
+$RC = $LASTEXITCODE
+$J = $null; $S = $null; $SERIAL = ""
+if ($RC -eq 0 -and $OLD) {
+  $global:LASTEXITCODE = $null
+  $J = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get secret "${ARGOCD_INSTANCE}-custom-tls" -o json
+  $RC = $LASTEXITCODE
+}
+if ($RC -eq 0 -and $J) {
+  $S = $J | Out-String | ConvertFrom-Json
+  try { $SERIAL = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($S.data.'tls.crt')).SerialNumber } catch { }
+}
+if ($RC -ne 0) {
+  "FAILED: cannot read the instance $ARGOCD_INSTANCE or the Secret ${ARGOCD_INSTANCE}-custom-tls (see the error above); nothing was changed"
+} elseif (-not $OLD) {
+  "FAILED: the instance $ARGOCD_INSTANCE names no Secret of yours: run 12.3 and 12.4 first; nothing was changed"
+} elseif (-not $SERIAL -or -not $S.data.'tls.key') {
+  "FAILED: the Secret ${ARGOCD_INSTANCE}-custom-tls holds no certificate; nothing was changed"
+} elseif (-not (Test-Path -LiteralPath $ROOT_CA_FILE -PathType Leaf)) {
+  "FAILED: not found: $ROOT_CA_FILE; nothing was changed"
+} else {
+  $ROOT = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path -LiteralPath $ROOT_CA_FILE).Path)
+  $N = $SERIAL -replace '^(00)+(?=.)', ''
+  $NEW = "argocd-tls-" + $N.Substring(0, [Math]::Min(8, $N.Length)).ToLower()
+  foreach ($F in 'uid', 'resourceVersion', 'creationTimestamp', 'ownerReferences', 'managedFields', 'annotations', 'labels') { $S.metadata.PSObject.Properties.Remove($F) }
+  $S.metadata.name = $NEW
+  $global:LASTEXITCODE = $null
+  $S | ConvertTo-Json -Depth 20 | kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE apply --server-side -f -
+  if ($LASTEXITCODE -ne 0) {
+    "FAILED: the copy $NEW was not made (see the error above); nothing else was changed"
+  } else {
+    $global:LASTEXITCODE = $null
+    kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE patch argocd $ARGOCD_INSTANCE --type merge -p "spec: {server: {tlsCert: {secretRef: {name: $NEW}}}}"
+    if ($LASTEXITCODE -ne 0) {
+      "FAILED: the instance was not changed (see the error above); it still names $OLD"
+    } else {
+      $GEN = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.metadata.generation}'
+      $STATE = ""; $IP = $null; $OK = $false; $ERR = $null
+      foreach ($i in 1..60) {
+        $STATE = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.status.observedGeneration} {.status.phase} {.status.externalIP}'
+        if ($STATE -like "$GEN Ready ?*") {
+          $IP = $STATE.Substring("$GEN Ready ".Length)
+          $script:SRV = $null; $script:SENT = @(); $script:ERRS = $null; $ERR = $null; $OK = $false
+          $T = [Net.Sockets.TcpClient]::new()
+          try {
+            if (-not $T.ConnectAsync($IP, 443).Wait(20000)) { throw "no answer from ${IP}:443" }
+            $T.ReceiveTimeout = 20000
+            $SS = [Net.Security.SslStream]::new($T.GetStream(), $false, { param($o, $c, $ch, $e) $script:SRV = [Security.Cryptography.X509Certificates.X509Certificate2]::new($c); $script:SENT = @($ch.ChainElements | ForEach-Object { $_.Certificate }); $script:ERRS = $e; $true })
+            $SS.AuthenticateAsClient($ARGOCD_HOST)
+          } catch { $ERR = "$_" } finally { $T.Close() }
+          if ($script:SRV) {
+            $C = [Security.Cryptography.X509Certificates.X509Chain]::new()
+            $C.ChainPolicy.RevocationMode = 'NoCheck'
+            $C.ChainPolicy.VerificationFlags = 'AllowUnknownCertificateAuthority'
+            $C.ChainPolicy.ExtraStore.Add($ROOT) | Out-Null
+            foreach ($X in $script:SENT) { $C.ChainPolicy.ExtraStore.Add($X) | Out-Null }
+            $OK = $C.Build($script:SRV) -and $C.ChainElements[$C.ChainElements.Count - 1].Certificate.Thumbprint -eq $ROOT.Thumbprint -and -not ($script:ERRS -band [Net.Security.SslPolicyErrors]::RemoteCertificateNameMismatch)
+          }
+          if ($OK -and $script:SRV.SerialNumber -eq $SERIAL) { break }
+          if ($ERR -and -not $script:SRV) { break }
+        }
+        Start-Sleep -Seconds 10
+      }
+      if ($OK -and $script:SRV.SerialNumber -eq $SERIAL) {
+        "ok: ArgoCD at https://$IP serves the renewed certificate of $ARGOCD_HOST that your root CA signed, serial=$N, from the Secret $NEW"
+        $global:LASTEXITCODE = $null
+        $CUR = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.spec.server.tlsCert.secretRef.name}'
+        if ($OLD -eq $NEW) {
+          "nothing to delete: the instance already named $NEW"
+        } elseif ($LASTEXITCODE -ne 0 -or $CUR -ne $NEW) {
+          "FAILED: the instance does not name $NEW now ($CUR); $OLD was not deleted"
+        } elseif ($OLD -like 'argocd-tls-*') {
+          kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete secret $OLD --ignore-not-found
+        } else {
+          "kept: $OLD, which this guide did not make; delete it when nothing uses it"
+        }
+      } elseif (-not $IP) {
+        "NOT YET: $STATE (generation $GEN); $OLD was not deleted; run this block again in a few minutes"
+      } else {
+        if ($ERR) { $ERR }
+        "FAILED: ArgoCD at $IP does not serve serial=$N signed by your root CA yet; $OLD was not deleted"
+      }
+    }
+  }
+}
+Remove-Variable J, S -ErrorAction SilentlyContinue
+```
+
+</details>
+
+**Expect:** `secret/argocd-tls-<8 hex digits> serverside-applied`,
+`argocd.argocd-service.vsphere.vmware.com/<instance> patched`, then about 10 seconds later `ok:
+ArgoCD at https://<address> serves the renewed certificate of <host name> that your root CA signed,
+serial=…, from the Secret argocd-tls-<8 hex digits>` and `secret "argocd-tls-<the earlier 8 hex
+digits>" deleted` (newer kubectl: `… deleted from <namespace> namespace`). The 8 hex digits are
+the first of the serial number. On a second run with no renewal in between: `patched (no change)`, the same `ok:` line, and `nothing to delete: the
+instance already named argocd-tls-…`. 12.4 then prints `ok:` again.
+
+**If not:**
+- `MISSING: jq`: install it ([PREREQS.md](PREREQS.md)).
+- `FAILED: the instance … names no Secret of yours`: do 12.3 and 12.4 first.
+- `FAILED: … holds no certificate`: cert-manager has not finished the renewal; `kubectl
+  --kubeconfig <Supervisor kubeconfig> -n <namespace> get certificate <instance>-tls` shows `READY`
+  `True` when it has. Then run this block again.
+- `NOT YET`: run the block again; still not `Ready` after 15 minutes: `kubectl --kubeconfig
+  <Supervisor kubeconfig> -n <namespace> describe argocd <instance>` shows why.
+- `FAILED: ArgoCD at … does not serve … signed by your root CA yet`: running the block again does
+  not help: the instance already names the new copy, so a second run cannot tell which copy came
+  before. After a `verify error` line: as in 12.4 (`ARGOCD_HOST` or `ROOT_CA_FILE`). After another
+  error line, a connection error: your machine cannot reach ArgoCD's address on port 443
+  (Prerequisites table). With no error line, ArgoCD still serves another certificate: `kubectl
+  --kubeconfig <Supervisor kubeconfig> -n <namespace> describe argocd <instance>` shows why.
+- A run that printed `NOT YET` or `FAILED` named a copy that `was not deleted`, and a later run
+  printed `nothing to delete`: that earlier copy is left. Delete it with `kubectl --kubeconfig
+  <Supervisor kubeconfig> -n <namespace> delete secret <that name>` once a run has printed `ok:`.
+- `kept: …`: the instance named a Secret that 12.3 or this block did not make; delete it yourself
+  when nothing else uses it.
+- `FAILED: this openssl is …`: install OpenSSL 3 (on macOS as in Prerequisites).
+- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+
+### 12.6 Go back to ArgoCD's own certificate
+
+Do this when ArgoCD should serve the certificate it made itself again.
+[CD-OCTOPUS.md](CD-OCTOPUS.md) needs an ArgoCD with no Secret `argocd-server-tls`; this block does
+not delete that Secret. The block reads which copy the instance names, takes it out of the instance
+and waits until the Supervisor has rolled ArgoCD out. Then it deletes the Certificate, its Secret
+`<instance>-custom-tls` and that copy, and the Issuer and its account Secret when no other
+Certificate of the namespace uses them. The DNS key's Secret stays: it is the DNS administrator's.
+
+<details>
+<summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
+
+```sh
+SUPERVISOR_CONTEXT="supervisor"
+SUPERVISOR_KUBECONFIG="$HOME/.kube/${SUPERVISOR_CONTEXT}.kubeconfig"
+ARGOCD_NAMESPACE="my-namespace"
+ARGOCD_INSTANCE="argocd-1"
+
+if ! TLS_SECRET="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.spec.server.tlsCert.secretRef.name}')"; then
+  echo "FAILED: cannot read the instance $ARGOCD_INSTANCE (see the error above); nothing was changed"
+elif kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" patch argocd "$ARGOCD_INSTANCE" --type merge -p "spec: {server: {tlsCert: null}}"; then
+  GEN="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.metadata.generation}')"
+  STATE=""
+  for i in $(seq 60); do
+    STATE="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get argocd "$ARGOCD_INSTANCE" -o jsonpath='{.status.observedGeneration} {.status.phase}')"
+    if [ "$STATE" = "$GEN Ready" ]; then break; fi
+    sleep 10
+  done
+  if [ "$STATE" != "$GEN Ready" ]; then
+    echo "NOT YET: $STATE (generation $GEN); nothing was deleted; run this block again in a few minutes"
+  else
+    kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete certificate "${ARGOCD_INSTANCE}-tls" --ignore-not-found
+    kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete secret "${ARGOCD_INSTANCE}-custom-tls" --ignore-not-found
+    case "$TLS_SECRET" in
+      argocd-tls-*) kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete secret "$TLS_SECRET" --ignore-not-found ;;
+      "") ;;
+      *) echo "kept: $TLS_SECRET, which this guide did not make; delete it when nothing uses it" ;;
+    esac
+    if ! N="$(kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" get certificate -o jsonpath='{.items[*].spec.issuerRef.name}')"; then
+      echo "FAILED: cannot list the Certificates; acme-issuer and acme-issuer-account were not removed"
+    else
+      case " $N " in
+        *" acme-issuer "*) echo "kept: acme-issuer and acme-issuer-account, another Certificate uses them" ;;
+        *) kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete issuer acme-issuer --ignore-not-found
+           kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$ARGOCD_NAMESPACE" delete secret acme-issuer-account --ignore-not-found ;;
+      esac
+    fi
+  fi
+fi
+```
+
+</details>
+
+<details>
+<summary><b>Windows (PowerShell)</b></summary>
+
+```powershell
+$SUPERVISOR_CONTEXT = "supervisor"
+$SUPERVISOR_KUBECONFIG = "$HOME\.kube\${SUPERVISOR_CONTEXT}.kubeconfig"
+$ARGOCD_NAMESPACE = "my-namespace"
+$ARGOCD_INSTANCE = "argocd-1"
+
+$global:LASTEXITCODE = $null
+$TLS_SECRET = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.spec.server.tlsCert.secretRef.name}'
+if ($LASTEXITCODE -ne 0) {
+  "FAILED: cannot read the instance $ARGOCD_INSTANCE (see the error above); nothing was changed"
+  $TLS_SECRET = $null
+} else {
+  $global:LASTEXITCODE = $null
+  kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE patch argocd $ARGOCD_INSTANCE --type merge -p "spec: {server: {tlsCert: null}}"
+}
+if ($LASTEXITCODE -eq 0) {
+  $GEN = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.metadata.generation}'
+  $STATE = ""
+  foreach ($i in 1..60) {
+    $STATE = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get argocd $ARGOCD_INSTANCE -o jsonpath='{.status.observedGeneration} {.status.phase}'
+    if ($STATE -eq "$GEN Ready") { break }
+    Start-Sleep -Seconds 10
+  }
+  if ($STATE -ne "$GEN Ready") {
+    "NOT YET: $STATE (generation $GEN); nothing was deleted; run this block again in a few minutes"
+  } else {
+    kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete certificate "${ARGOCD_INSTANCE}-tls" --ignore-not-found
+    kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete secret "${ARGOCD_INSTANCE}-custom-tls" --ignore-not-found
+    if ($TLS_SECRET -like 'argocd-tls-*') {
+      kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete secret $TLS_SECRET --ignore-not-found
+    } elseif ($TLS_SECRET) {
+      "kept: $TLS_SECRET, which this guide did not make; delete it when nothing uses it"
+    }
+    $global:LASTEXITCODE = $null
+    $N = kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE get certificate -o jsonpath='{.items[*].spec.issuerRef.name}'
+    if ($LASTEXITCODE -ne 0) {
+      "FAILED: cannot list the Certificates; acme-issuer and acme-issuer-account were not removed"
+    } elseif ("$N" -split ' ' -contains 'acme-issuer') {
+      "kept: acme-issuer and acme-issuer-account, another Certificate uses them"
+    } else {
+      kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete issuer acme-issuer --ignore-not-found
+      kubectl --kubeconfig $SUPERVISOR_KUBECONFIG -n $ARGOCD_NAMESPACE delete secret acme-issuer-account --ignore-not-found
+    }
+  }
+}
+```
+
+</details>
+
+<!-- NOT RUN -->
+**Expect:** `argocd.argocd-service.vsphere.vmware.com/<instance> patched`, then after one to a few
+minutes `certificate.cert-manager.io "<instance>-tls" deleted`,
+`secret "<instance>-custom-tls" deleted`, `secret "argocd-tls-<8 hex digits>" deleted`,
+`issuer.cert-manager.io "acme-issuer" deleted` and `secret "acme-issuer-account" deleted` (newer
+kubectl: `… deleted from <namespace> namespace`). On a second run: `patched (no change)` and no
+other line. ArgoCD may keep serving the certificate from your CA, which the ArgoCD Service keeps in
+the Secret `argocd-server-tls` (it did for at least 5 minutes in our test). Step 4 prints its
+fingerprint: while that matches the certificate from your CA, ArgoCD still serves it, until it ends.
+
+**If not:**
+- `FAILED: cannot read the instance`: read the error above it; `NotFound`: `ARGOCD_INSTANCE` is not
+  the instance's name (step 1).
+- `NOT YET`: run the block again; still not `Ready` after 15 minutes: `kubectl --kubeconfig
+  <Supervisor kubeconfig> -n <namespace> describe argocd <instance>` shows why. The second run
+  finds no copy in the instance: delete the copy yourself, `kubectl --kubeconfig <Supervisor
+  kubeconfig> -n <namespace> get secret` lists it as `argocd-tls-…`.
+- `kept: acme-issuer …`: another Certificate of the namespace uses the Issuer; delete it first if
+  you no longer need it, then run this block again.
+- `kept: <name>, which this guide did not make`: the instance named a Secret of yours; delete it
+  when nothing uses it.
+- `FAILED: cannot list the Certificates`: read the error above it, then run the block again.
+- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+
 ## References
 
-**Official Broadcom documentation (VCF 9.1) and Argo CD documentation for this guide**
+**Official Broadcom documentation (VCF 9.1), Argo CD and cert-manager documentation for this guide**
 
 - [Supervisor Services: how to find and install them](https://github.com/vsphere-tmm/Supervisor-Services/blob/main/README.md) (the `legacy` manifest)
 - [Add a Supervisor Service to vCenter](https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-service-administration-and-development/9-1/managing-supervisor-services-with-vsphere-iaas-control-plane/supervisor-service-life-cycle-management-and-consumption/add-a-vsphere-services-to-vcenter-server.html)
@@ -1919,5 +2853,6 @@ successfully deleted.*
 - [ArgoCD Service 1.3.0 release notes](https://github.com/vsphere-tmm/Supervisor-Services/blob/main/argocd-service/release-notes-v1.3.0.md) (step 10: instances below ArgoCD 3.4 move to 3.4 first)
 - [Uninstall a Supervisor Service from a Supervisor](https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-service-administration-and-development/9-1/managing-supervisor-services-with-vsphere-iaas-control-plane/supervisor-service-life-cycle-management-and-consumption/uninstall-a-supervisor-service-version-from-a-supervisor.html)
 - [Delete a Supervisor Service](https://techdocs.broadcom.com/us/en/vmware-cis/vcf/vcf-service-administration-and-development/9-1/managing-supervisor-services-with-vsphere-iaas-control-plane/supervisor-service-life-cycle-management-and-consumption/delete-a-vsphere-service.html)
+- cert-manager (step 12): [ACME](https://cert-manager.io/docs/configuration/acme/) (`caBundle`, solver `selector.dnsZones`), [RFC-2136](https://cert-manager.io/docs/configuration/acme/dns01/rfc2136/), [Certificate resource](https://cert-manager.io/docs/usage/certificate/)
 
 Back to [README](../README.md).
