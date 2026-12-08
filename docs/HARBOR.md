@@ -2072,9 +2072,9 @@ spec:
   [Get the VKS cluster's kubeconfig](SUPERVISOR-LOGIN.md#get-the-vks-clusters-kubeconfig).
 - `FAILED: cannot make or read the test pod`: the cluster refused the pod, the login in the VKS
   kubeconfig has expired, or the cluster did not answer (run it again); the error above says which.
-- `pod/harbor-pull-check unchanged` instead of `created`: the old test pod is still there and its
-  answer is old: delete it (`kubectl --kubeconfig <VKS kubeconfig> -n default delete pod
-  harbor-pull-check`) and run this again.
+- `pod/harbor-pull-check unchanged` instead of `created`: the old test pod could not be deleted first
+  (the error above says why) and its answer is old: delete it (`kubectl --kubeconfig <VKS kubeconfig>
+  -n default delete pod harbor-pull-check --ignore-not-found`) and run this again.
 - `DNS: …`: the DNS server the nodes use does not have the record (step 7).
 - `NAME: …`: the address answers with a certificate for another name: the DNS server the nodes
   use leads to another server (step 7's check uses your machine's DNS, not theirs), or Harbor's
@@ -2341,13 +2341,13 @@ certificate team may take days.
   and VKS may replace every node of every VKS cluster on the Supervisor. VKS gives each node the
   new CA by replacing it (it may update some nodes in place instead): through Cluster API it makes
   a new node with the new CA and then deletes an old one, one node at a time in each node pool.
-  Until a node is updated, it does not trust Harbor's new certificate: from *Restart Harbor's web
+  If your new certificate has another root CA, until a node is updated it does not trust Harbor's new certificate: from *Restart Harbor's web
   server* below until then, image pulls from Harbor on it fail with `x509: certificate signed by
   unknown authority` (pods already running keep running until their node is replaced). A new node
   trusts only the new CA: run item 4 right after **FINISH**, or new nodes cannot pull either; for
   the first minutes no node of a cluster can pull. In a test with one control-plane node and one or
-  two workers per cluster, the first new node came 15 seconds to 3 minutes after **FINISH**, and the
-  last old node was gone 9 to 12 minutes after it; a cluster with more nodes takes longer. Do it in
+  two workers per cluster, the first new node joined its cluster 3 to 7 minutes after **FINISH**, and the
+  last old node was gone 7 to 12 minutes after it; a cluster with more nodes takes longer. Do it in
   a maintenance window:
   1. Step 6 *Record the VKS cluster machines*.
   2. *Write the certificate into the file* below.
