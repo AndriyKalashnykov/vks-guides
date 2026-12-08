@@ -2081,7 +2081,7 @@ spec:
   root CA that signed the address in `ACME_SERVER`. A connection error: the Supervisor cannot
   reach your CA (Prerequisites table).
 - `Unauthorized`: run [Renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login), then this
-  block again. `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+  block again. `Forbidden`: `ARGOCD_NAMESPACE` is not your vSphere Namespace, or your SSO user has no **Namespaces Edit** role on it.
 
 ### 12.2 Request the certificate
 
@@ -2179,7 +2179,7 @@ CA, the order the ACME order, and the challenge the record it writes).
   shows the CA's reason. For a host name more than one label under `DNS_ZONE` (such as
   `argocd.team.k8s.example.com`), your CA may sign only names one label under the zone: use one
   such as `argocd.k8s.example.com`, or ask the CA administrator.
-- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+- `Forbidden`: `ARGOCD_NAMESPACE` is not your vSphere Namespace, or your SSO user has no **Namespaces Edit** role on it.
 
 ### 12.3 Copy the certificate for ArgoCD
 
@@ -2251,9 +2251,10 @@ Remove-Variable J, S -ErrorAction SilentlyContinue
 
 **If not:**
 - `MISSING: jq`: install it ([PREREQS.md](PREREQS.md)).
-- `NotFound`, or `FAILED: … holds no certificate yet`: 12.2 has not finished; run its last
+- `NotFound` and `FAILED: cannot read the Secret …`, or `FAILED: … holds no certificate yet`:
+  `ARGOCD_INSTANCE` or `ARGOCD_NAMESPACE` is not the one of 12.2, or 12.2 has not finished; run its last
   `kubectl` line.
-- `Forbidden`: your SSO user has no **Namespaces Edit** role on the namespace.
+- `Forbidden`: `ARGOCD_NAMESPACE` is not your vSphere Namespace, or your SSO user has no **Namespaces Edit** role on it.
 - ArgoCD already serves an earlier certificate of this guide (cert-manager renewed it): run 12.5
   instead of this step and 12.4; 12.5 also deletes the earlier copy.
 

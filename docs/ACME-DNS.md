@@ -20,14 +20,14 @@ Who does what:
 - you again for step 6, as an SSO user who may log in to the cluster, after its administrator has run step 6's first block (and, when a key is
   revoked, the second one); for a vSphere Namespace on the Supervisor (ArgoCD's certificate), you, with **Can edit** on it: its user sends you
   what step 4 needs and has no login on this server; for Harbor's namespace (`svc-harbor-…`), you with a vCenter administrator;
-- the CA administrator runs [ACME-CA.md](ACME-CA.md), and each app team makes its cert-manager Issuer and certificates (no guide yet).
+- the CA administrator runs [ACME-CA.md](ACME-CA.md), and each app team makes its cert-manager Issuer and certificates: on the Supervisor with [ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca) (ArgoCD in a vSphere Namespace) or [ACME-HARBOR.md](ACME-HARBOR.md) (Harbor); in a VKS cluster, no guide yet.
 
 The two pages for the server need each other: the CA's name must resolve, and the CA reads the zone. The order:
 
 1. this page, steps 1 to 3;
 2. [ACME-CA.md](ACME-CA.md), steps 1 to 7;
 3. this page, steps 4 to 7;
-4. the app team's Issuer and certificates in each app namespace (no guide yet).
+4. the app team's Issuer and certificates in each app namespace: on the Supervisor with [ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca) or [ACME-HARBOR.md](ACME-HARBOR.md); in a VKS cluster, no guide yet.
 
 What you accept with it:
 
