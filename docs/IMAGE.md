@@ -75,7 +75,7 @@ elif [ "$HARBOR_FQDN" != "$N" ]; then
   echo "FAILED: HARBOR_FQDN ($HARBOR_FQDN) is not this folder's Harbor (${N:-none}); nothing copied"
 elif ! openssl x509 -in "$SRC" -noout -subject -fingerprint -sha256; then
   echo "FAILED: $SRC is not a certificate (see the error above); nothing copied"
-elif mkdir -p "$IMAGE_DIR" && cp "$SRC" "$IMAGE_DIR/${HARBOR_FQDN}-ca.crt"; then
+elif mkdir -p "$IMAGE_DIR" && command cp "$SRC" "$IMAGE_DIR/${HARBOR_FQDN}-ca.crt"; then
   echo "copied to $IMAGE_DIR/${HARBOR_FQDN}-ca.crt"
 else
   echo "FAILED: nothing copied (see the error above)"

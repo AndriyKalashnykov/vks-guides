@@ -1361,7 +1361,9 @@ elif ! kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" get "$S" -o go-tem
 else
   H="$(command curl -q -s --cacert "$CA.new" --capath /dev/null --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${HARBOR_FQDN}")"
   echo "Harbor at https://$HARBOR_FQDN with this CA: http=$H"
-  if [ "$H" = 200 ]; then mv "$CA.new" "$CA" && echo "kept $CA"; else rm -f "$CA.new"; fi
+  if [ "$H" != 200 ]; then rm -f "$CA.new"
+  elif mv -f "$CA.new" "$CA"; then echo "kept $CA"
+  else echo "FAILED: $CA was not replaced (see the error above)"; fi
 fi
 ```
 
@@ -2594,9 +2596,10 @@ else
   if [ "$N" != 3 ] || [ "$(grep -c -E '^(hostname|tlsCertificate):' "$VALUES.new")" != 2 ]; then
     rm -f "$VALUES.new"
     echo "FAILED: the file did not come out as expected; $VALUES is as it was"
-  else
-    mv "$VALUES.new" "$VALUES"
+  elif mv -f "$VALUES.new" "$VALUES"; then
     grep -E '^  (tls\.crt|tls\.key|ca\.crt):' "$VALUES"
+  else
+    echo "FAILED: $VALUES was not replaced (see the error above)"
   fi
 fi
 rm -rf "$TMP"
