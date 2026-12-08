@@ -2373,8 +2373,9 @@ or, for the key, made by *Request the certificate* below:
 Harbor keeps its own copy of your certificate, and nothing renews that copy: when the certificate
 is renewed, do this step again before the old one expires.
 
-<!-- NOT MEASURED: whether a renewal signed by the same root CA (only the server certificate
-changes) also replaces the VKS cluster nodes. The 2026-12-07 measurements changed the CA. -->
+<!-- MEASURED 2026-12-08: a renewal with the same intermediate and root CA (only the server certificate
+changes) replaced no VKS cluster machine in 30 minutes (1 control plane + 1 worker); step 11 OK at +5 and +30
+min. A change of the CA replaces the nodes (MEASURED 2026-12-07 and 2026-12-08). -->
 
 Ask for the certificate early: *Request the certificate* below makes the request, and your
 certificate team may take days.
