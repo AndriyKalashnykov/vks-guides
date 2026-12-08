@@ -95,7 +95,7 @@ Group page: [Operations and observability](OPERATE.md).
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | part | — | part | — | n/a | part |
 | [Run a small ACME CA](ACME-CA.md) | ✅ | — | — | — | — | — |
 | [Run a DNS zone for your ACME CA](ACME-DNS.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | part | part | — | — | — |
+| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | ✅ | ✅ | — | — | — |
 | [Headlamp](HEADLAMP.md) | ✅ | ✅ | ✅ | ✅ | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
@@ -105,5 +105,10 @@ n/a: CA-CLUSTERISSUER and CA-ISSUER-NAMESPACE have no PowerShell blocks; on Wind
 
 ACME-CA and ACME-DNS: the blocks on the CA and DNS server install with apt, and count in the Ubuntu column. In the
 other columns ✅ means the blocks on your own machine and on the root CA owner's machine ran there.
+
+ACME-HARBOR: its ✅ also counts the blocks of the guides it sends you through, run in that column: in HARBOR.md
+step 6's *Record the VKS cluster machines*, steps 8, 9 (*Save the CA*), 11, 12 (*Write the new name into the file*)
+and, in step 13, *Write the certificate into the file* and *Restart Harbor's web server*; IMAGE.md steps 1 and 2
+(docker); CICD.md steps 2 and 3; ACME-DNS.md's hand-over of the key; USER-IDP-LOGIN.md step 2 (Linux).
 
 Back to [README](../README.md).
