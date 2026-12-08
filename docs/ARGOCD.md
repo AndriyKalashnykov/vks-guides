@@ -48,9 +48,10 @@ the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-firewall)):
 | ArgoCD, on the Supervisor | the VKS cluster's API address | 6443 | deploying the test app (steps 7, 8) |
 | the VKS cluster's nodes | `docker.io` | 443 | the test app's image (step 8) |
 | your machine (laptop or jump box) | the test app's address (step 8) | 80 | checking that the app answers |
-| the Supervisor control plane (cert-manager; its workload-network addresses on a VDS network; with NSX, the source addresses the vSphere administrator names) | your ACME CA | 443 | requesting ArgoCD's certificate (step 12) |
-| the Supervisor control plane (as above) | the Supervisor's DNS servers | 53 (UDP and TCP) | finding your zone's name server (step 12) |
-| the Supervisor control plane (as above) | your DNS server | 53 (UDP and TCP) | writing (DNS UPDATE) and checking the challenge record (step 12); lookups may also come from the DNS servers the Supervisor forwards to |
+| the Supervisor control plane (cert-manager; on a VDS network, its addresses on whichever of its networks routes to that server, the workload or the management network; with NSX, the source addresses the vSphere administrator names) | your ACME CA | 443 | requesting ArgoCD's certificate (step 12) |
+| the Supervisor control plane (as above) | the DNS servers set for the Supervisor's workload network | 53 (UDP and TCP) | finding your zone and its name server (step 12) |
+| the Supervisor control plane (as above) | the DNS servers set for the Supervisor's management network | 53 (UDP and TCP) | the CA's name and your DNS server's name (step 12) |
+| the Supervisor control plane (as above) | your DNS server | 53 (UDP and TCP) | writing (DNS UPDATE) and checking the challenge record (step 12); lookups also come from both sets of the Supervisor's DNS servers |
 | your ACME CA | your DNS server | 53 | reading the challenge record (step 12) |
 
 ## 1. Check for an ArgoCD you have
@@ -2078,8 +2079,9 @@ spec:
   ([ACME-DNS.md, Hand the key to a vSphere Namespace](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor)).
 - `timed out waiting for the condition`: `kubectl --kubeconfig <Supervisor kubeconfig> -n
   <namespace> describe issuer acme-issuer` shows why. An `x509:` error: `ROOT_CA_FILE` is not the
-  root CA that signed the address in `ACME_SERVER`. A connection error: the Supervisor cannot
-  reach your CA (Prerequisites table).
+  root CA that signed the address in `ACME_SERVER`. `no such host`: the DNS servers set for the
+  Supervisor's management network do not find the CA's name ([ACME-DNS.md, Delegate the zone](ACME-DNS.md#delegate-the-zone)). A
+  connection error: the Supervisor cannot reach your CA (Prerequisites table).
 - `Unauthorized`: run [Renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login), then this
   block again. `Forbidden`: `ARGOCD_NAMESPACE` is not your vSphere Namespace, or your SSO user has no **Namespaces Edit** role on it.
 
@@ -2172,7 +2174,7 @@ CA, the order the ACME order, and the challenge the record it writes).
   describe challenge` shows why. `dns: bad authentication`: the Secret holds another key than the
   DNS server; another refusal from the DNS server: the key may not write that name. Ask the DNS
   administrator. A connection error: the Supervisor cannot reach the DNS server (Prerequisites
-  table).
+  table). `no such host`: as in 12.1's **If not**.
 - `Could not find the SOA record`: the Supervisor's DNS servers (those set for its workload network)
   do not find your zone: ask the DNS administrator to delegate it or forward it to the DNS server.
 - An order `invalid`: `kubectl --kubeconfig <Supervisor kubeconfig> -n <namespace> describe order`

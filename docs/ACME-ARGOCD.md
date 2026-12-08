@@ -64,11 +64,14 @@ Do the items in this order: each one needs what the items before it made.
 2. **DNS administrator, with whoever runs your organization's DNS: delegate the zone.** Delegating
    sends every question about a name in the zone to your new DNS server; forwarding does the same per DNS
    server. Do [Delegate the zone](ACME-DNS.md#delegate-the-zone). The Supervisor must find the zone
-   through its own DNS servers, the ones set for its workload network (the vSphere administrator sees
-   them in the vSphere Client: **Supervisor Management** → **Supervisors** → *your Supervisor* →
-   **Configure** → **Supervisor** → **Network**): its cert-manager asks them for the zone's name server. Nothing checks
-   this from the Supervisor before item 11: there, a Certificate that does not get `Ready` and
-   `Could not find the SOA record` mean the Supervisor does not find the zone (12.2's **If not**).
+   through both of its sets of DNS servers (the vSphere administrator sees them in the vSphere
+   Client: **Supervisor Management** → **Supervisors** → *your Supervisor* → **Configure** → **Supervisor** → **Network**):
+   its cert-manager asks those of its workload network for the zone's name server, and those of its
+   management network for the CA's name and your DNS server's name. Nothing checks this from the
+   Supervisor before item 10: there, an Issuer with `no such host` means its management network's DNS
+   servers do not find the CA's name (12.1's **If not**), and at item 11 a Certificate that does not
+   get `Ready` and `Could not find the SOA record` mean its workload network's do not find the zone
+   (12.2's **If not**).
 3. **CA administrator, and the root CA's owner for step 2: build the CA.** The CA signs only names that
    cert-manager proved in the zone, and the root CA's key stays offline. Run
    [ACME-CA.md step 1](ACME-CA.md#1-check-the-server),
