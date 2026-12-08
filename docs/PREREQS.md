@@ -78,17 +78,23 @@ Run this once on Photon OS 5. This refreshes the package list and installs the t
 use (`libarchive` in place of `unzip`, see below), plus basic tools Photon OS lacks by default
 (`coreutils`, `findutils`, `gawk`, `diffutils`, `sed`, `grep`). Afterwards the other guides' blocks
 find them. The line can update the SSH server (keep `openssh openssh-socket` in it); its end
-restarts it, so new SSH logins work. Keep this session open until a new one logs in.
+restarts it, so new SSH logins work. Keep this session open until a new one logs in. On some Photon OS 5
+images `/etc/ssh/ssh_config` lists `arcfour` ciphers that the updated SSH client refuses, so every
+`ssh` from this machine stops with `Bad SSH2 cipher spec`: the line then removes them from that file
+and checks it.
 
 ```sh
-sudo tdnf clean all && sudo tdnf makecache && sudo tdnf install -y ca-certificates curl tar libarchive jq openssl coreutils findutils gawk diffutils sed grep openssh openssh-socket && sudo /usr/sbin/sshd -t && sudo systemctl try-restart sshd.service
+sudo tdnf clean all && sudo tdnf makecache && sudo tdnf install -y ca-certificates curl tar libarchive jq openssl coreutils findutils gawk diffutils sed grep openssh openssh-socket && sudo /usr/sbin/sshd -t && sudo systemctl try-restart sshd.service && sudo sed -i '/^Ciphers /{s/arcfour[0-9]*,//g;s/,arcfour[0-9]*$//}' /etc/ssh/ssh_config && ssh -G localhost >/dev/null && echo "ssh client ok"
 ```
 
-**Expect:** the prompt returns with no `Error` line (`Nothing to do.` when all are installed), and
+**Expect:** no `Error` line (`Nothing to do.` when all are installed), then `ssh client ok`, and
 an `ssh` from a new terminal logs in. Then run [Check](#check).
 
 **If not:**
 - A `not found` line for `sudo`: run it as `root`, without `sudo`.
+- `… line …: Bad SSH2 cipher spec '…'`, or another error that names an ssh config file: in the file
+  that line names, fix or remove that line (with `sudo` for a file under `/etc/ssh`); for ciphers, remove
+  the ones that `ssh -Q cipher` does not list, or the whole line when none is left. Then run the line again.
 - A new `ssh` gets `kex_exchange_identification: … Connection reset by peer`: in the open session,
   run `sudo /usr/sbin/sshd -t && sudo systemctl try-restart sshd.service`. If `sshd -t` prints an
   error, fix that line in `/etc/ssh/sshd_config` first. Do not close the session.
@@ -364,14 +370,14 @@ the line in [Photon OS 5](#photon-os-5), it can update the SSH server and restar
 once you log out and back in, you run docker without `sudo`.
 
 ```sh
-sudo tdnf install -y docker openssh openssh-socket && sudo /usr/sbin/sshd -t && sudo systemctl try-restart sshd.service && sudo usermod -aG docker "$USER" && sudo systemctl enable --now docker && echo "docker installed: log out and back in"
+sudo tdnf install -y docker openssh openssh-socket && sudo /usr/sbin/sshd -t && sudo systemctl try-restart sshd.service && sudo sed -i '/^Ciphers /{s/arcfour[0-9]*,//g;s/,arcfour[0-9]*$//}' /etc/ssh/ssh_config && ssh -G localhost >/dev/null && sudo usermod -aG docker "$USER" && sudo systemctl enable --now docker && echo "docker installed: log out and back in"
 ```
 
 **Expect:** `docker installed: log out and back in`. Check that an `ssh` from a new terminal logs
 in before you log out.
 
-**If not:** no `docker installed` line, or a new `ssh` is reset: see the SSH lines under **If not**
-in [Photon OS 5](#photon-os-5).
+**If not:** no `docker installed` line, a `Bad SSH2 cipher spec` line, or a new `ssh` is reset: see
+the SSH lines under **If not** in [Photon OS 5](#photon-os-5), then run this line again.
 
 ### podman and docker on Arch Linux
 

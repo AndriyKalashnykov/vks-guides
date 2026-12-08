@@ -481,7 +481,8 @@ fi
 **Expect:** `ok: the request is …/intermediate.csr`; `scp` may ask for that user's password and, the first time, to trust the server's key.
 
 **If not:**
-- `FAILED: the request was not copied`: `CA_SERVER` or `REQUEST_FILE` is wrong, or port 22 is closed.
+- `FAILED: the request was not copied`: `CA_SERVER` or `REQUEST_FILE` is wrong, or port 22 is closed. After a
+  `Bad SSH2 cipher spec` (Photon OS 5): run [Photon OS 5](PREREQS.md#photon-os-5)'s line again.
 - `FAILED: what came is not one request …`: `REQUEST_FILE` is another file.
 - `FAILED: … is there already; it was not replaced`: the request of an earlier time: move it away.
 
@@ -651,7 +652,8 @@ fi
 
 **If not:**
 - `FAILED: … must hold intermediate.crt`: correct `FROM_DIR`.
-- `FAILED: the certificates were not copied`: `CA_SERVER` or `TO_DIR` is wrong, or port 22 is closed.
+- `FAILED: the certificates were not copied` or `FAILED: the certificate was not copied`: `CA_SERVER` or `TO_DIR` is wrong, or port 22 is closed. After a
+  `Bad SSH2 cipher spec` (Photon OS 5): run [Photon OS 5](PREREQS.md#photon-os-5)'s line again.
 
 ### Put the signed certificate in root's folder
 
