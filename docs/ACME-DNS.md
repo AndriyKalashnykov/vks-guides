@@ -18,8 +18,8 @@ Who does what:
 - you, the DNS administrator, with root on the server: steps 1 to 5 and 7 to 9. You need no role in any cluster for them;
 - whoever runs your organization's DNS, if that is not you: the delegation in step 3;
 - you again for step 6, as an SSO user who may log in to the cluster, after its administrator has run step 6's first block (and, when a key is
-  revoked, the second one); for a vSphere Namespace on the Supervisor (ArgoCD's certificate), whoever has **Can edit** on it, with your
-  leave to read its key;
+  revoked, the second one); for a vSphere Namespace on the Supervisor (ArgoCD's certificate), you, with **Can edit** on it: its user sends you
+  what step 4 needs and has no login on this server;
 - the CA administrator runs [ACME-CA.md](ACME-CA.md), and each app team makes its cert-manager Issuer and certificates (no guide yet).
 
 The two pages for the server need each other: the CA's name must resolve, and the CA reads the zone. The order:
@@ -519,8 +519,8 @@ administrator's `kubectl --kubeconfig <admin file> config view --minify -o 'json
 For a vSphere Namespace on the Supervisor ([ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca)), set `VSPHERE_NAMESPACE`
 and `APP_NAMESPACE` both to that vSphere Namespace, `VKS_CLUSTER` to `supervisor` and `KEY_NAME` to `supervisor-<that vSphere Namespace>`.
 `VKS_API` is what the namespace's user sends you: the output of `kubectl --kubeconfig <Supervisor kubeconfig> config view --minify -o
-'jsonpath={.clusters[0].cluster.server}'`, without `https://`, with `:443` added when it names no port.
-<!-- UNVERIFIED: whether the Supervisor kubeconfig's server names a port (":443" added when it does not); the lab measures it. -->
+'jsonpath={.clusters[0].cluster.server}'`, without `https://` (such as `192.0.2.20:443`).
+<!-- MEASURED 2026-12-07 (lab, acme-e2e probe): the Supervisor kubeconfig's server is https://<address>:443, with the port -->
 
 <details>
 <summary><b>Root shell on the DNS server (bash or zsh)</b></summary>
@@ -1338,9 +1338,9 @@ A Challenge that failed with `dns: bad authentication` meanwhile stays until the
 ### Hand the key to a vSphere Namespace (Supervisor)
 
 Run this once for a key of a vSphere Namespace on the Supervisor ([ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca)),
-after *Let your login read the key*, and again after [Change a key](#change-a-key) with `REPLACE` set to `yes`. Whoever runs it needs **Can
-edit** on the vSphere Namespace and the login on the DNS server that *Let your login read the key* names: the DNS administrator with that
-role, or the namespace's user with your leave (everyone with **Can edit** there can read the Secret anyway). It stops if the Supervisor
+after *Let your login read the key*; after [Change a key](#change-a-key), run *Let your login read the key* again, then this block with
+`REPLACE` set to `yes`. You, the DNS administrator, run it: it needs your login on the DNS server, the one *Let your login read the key*
+names, and **Can edit** on the vSphere Namespace. The namespace's user has no login on the DNS server. It stops if the Supervisor
 kubeconfig is of another address than `VKS_API`. It then reads the key and its record from the DNS server over ssh, refuses anything that is
 not exactly this namespace's record and one whole key, and creates the Secret `KEY_NAME` in the vSphere Namespace with the key under
 `secret`. It reads the Secret back and compares it with what it sent, and prints neither. A Secret of that name that holds the same key is
@@ -1658,6 +1658,7 @@ Run this when a key may have been copied, or someone who could read it has left.
 is refused as soon as `named` has loaded the new one, and records in the zone stay. The namespace's certificates cannot renew until the
 new key is in its Secret, so: wait until the namespace has no open Challenge, run this, at once
 [Put a changed key in the Secret](#put-a-changed-key-in-the-secret-dns-administrator) (step 6; for a vSphere Namespace on the Supervisor,
+[Let your login read the key](#let-your-login-read-the-key-root-on-the-dns-server) again, then
 [Hand the key to a vSphere Namespace (Supervisor)](#hand-the-key-to-a-vsphere-namespace-supervisor) with `REPLACE="yes"`), then have the
 app team check its Issuer.
 No order is without a gap. Set `KEY_NAME`.

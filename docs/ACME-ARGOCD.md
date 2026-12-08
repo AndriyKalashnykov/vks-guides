@@ -72,8 +72,7 @@ Do the items in this order: each one needs what the items before it made.
 5. **vSphere Namespace user: send the DNS administrator what the key needs.** The DNS key is made for one
    vSphere Namespace on one Supervisor, and granted one host name. Send the vSphere Namespace's name; the
    Supervisor's address, which `kubectl --kubeconfig <Supervisor kubeconfig> config view --minify -o
-   'jsonpath={.clusters[0].cluster.server}'` prints, without `https://` (with `:443` added when it names no
-   port); and ArgoCD's host name. You pick the host name, one label under the zone (such as
+   'jsonpath={.clusters[0].cluster.server}'` prints, without `https://` (such as `192.0.2.20:443`); and ArgoCD's host name. You pick the host name, one label under the zone (such as
    `argocd.k8s.example.com`); the DNS administrator agrees to it, since each name belongs to one key.
 6. **DNS administrator: make a DNS key for the vSphere Namespace that runs ArgoCD.** One key per
    namespace keeps one namespace from proving another's names. Run
@@ -89,8 +88,8 @@ Do the items in this order: each one needs what the items before it made.
    characters between the quotes on the `secret` line of `/etc/bind/acme/keys/<KEY_NAME>.conf`, with no
    newline. Run [Let your login read the key](ACME-DNS.md#let-your-login-read-the-key-root-on-the-dns-server)
    (root on the DNS server), then [Hand the key to a vSphere Namespace
-   (Supervisor)](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor) (whoever has **Can edit** on
-   that vSphere Namespace and that login), then [Take the reading away
+   (Supervisor)](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor) (the DNS administrator, with
+   that login and **Can edit** on that vSphere Namespace), then [Take the reading away
    again](ACME-DNS.md#take-the-reading-away-again-root-on-the-dns-server). Its **Can edit** and **Owner**
    users and the vSphere administrator can read the key
    ([CERTIFICATES.md, option A](CERTIFICATES.md#a-your-organizations-acme-ca-recommended)). Then tell the
@@ -103,8 +102,10 @@ Do the items in this order: each one needs what the items before it made.
    step 3](ARGOCD.md#3-create-the-argocd-instance)'s list: 12.4 creates the instance, on one free
    load-balancer address.
 10. **vSphere Namespace user: check the root CA, then create the Issuer.** Run
-    `openssl x509 -in root.crt -noout -fingerprint -sha256` and compare its output with the fingerprint
-    the CA administrator sent another way. If they differ, stop and ask the CA administrator: the file is not your root CA. Then
+    `openssl x509 -in "$HOME/root.crt" -noout -fingerprint -sha256` (Windows PowerShell:
+    `[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(([Security.Cryptography.X509Certificates.X509Certificate2]::new("$HOME\root.crt")).RawData))`,
+    with `-` where openssl prints `:`)<!-- UNVERIFIED: the PowerShell fingerprint line was not run on Windows PowerShell 5.1 -->
+    and compare its output with the fingerprint the CA administrator sent another way. If they differ, stop and ask the CA administrator: the file is not your root CA. Then
     run [ARGOCD.md 12.1](ARGOCD.md#121-create-the-issuer) with the values of items 4 to 8.
 11. **vSphere Namespace user: request the certificate.** cert-manager proves the name in the zone, the CA
     signs, and the certificate lands in a Secret. Run
@@ -121,7 +122,7 @@ Do the items in this order: each one needs what the items before it made.
 15. **Everyone whose browser opens ArgoCD: trust the root CA, once per machine.** Do [ACME-CA.md
     step 8](ACME-CA.md#8-trust-the-root-ca-on-the-clients): it sends you to [USER-IDP-LOGIN.md step
     2](USER-IDP-LOGIN.md#2-trust-the-cas-once-on-the-machine-whose-browser-you-sign-in-with), run with
-    `CA_FILE` set to `root.crt` (on Windows after WSL: `$HOME\root.crt`). On Linux set BOTH `CA_NAME`
+    `CA_FILE` set to `$HOME/root.crt` (on Windows after WSL: `$HOME\root.crt`). On Linux set BOTH `CA_NAME`
     and `OLD_NAME` to a name of your own, such as `ACME root CA k8s.example.com`: with that step's
     values the block removes the Keycloak CA you trust and puts your root CA in its place. That step
     covers browsers only (Firefox through its own list); a tool such as curl takes `root.crt` itself.
@@ -168,8 +169,10 @@ The others keep the chain working:
   days ([ACME-CA.md step 9](ACME-CA.md#9-replace-the-intermediate-ca-before-it-ends)); clients need
   nothing new;
 - the **DNS administrator**, after changing the key ([ACME-DNS.md, Change a key](ACME-DNS.md#change-a-key)),
-  puts the new key in the Secret at once: [Hand the key to a vSphere Namespace
-  (Supervisor)](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor) with `REPLACE="yes"`. Until
+  puts the new key in the Secret at once: [Let your login read the
+  key](ACME-DNS.md#let-your-login-read-the-key-root-on-the-dns-server) again, then [Hand the key to a
+  vSphere Namespace (Supervisor)](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor) with
+  `REPLACE="yes"`. Until
   then cert-manager cannot renew.
 
 ## References
