@@ -1361,7 +1361,9 @@ elif ! kubectl --kubeconfig "$SUPERVISOR_KUBECONFIG" -n "$NS" get "$S" -o go-tem
 else
   H="$(command curl -q -s --cacert "$CA.new" --capath /dev/null --connect-timeout 20 --max-time 30 -o /dev/null -w '%{http_code}' "https://${HARBOR_FQDN}")"
   echo "Harbor at https://$HARBOR_FQDN with this CA: http=$H"
-  if [ "$H" = 200 ]; then mv "$CA.new" "$CA" && echo "kept $CA"; else rm -f "$CA.new"; fi
+  if [ "$H" != 200 ]; then rm -f "$CA.new"
+  elif mv -f "$CA.new" "$CA"; then echo "kept $CA"
+  else echo "FAILED: $CA was not replaced (see the error above)"; fi
 fi
 ```
 
@@ -2403,7 +2405,9 @@ certificate team may take days.
      share your screen. Then step 6 *Empty the clipboard*.
   4. *Restart Harbor's web server* below.
   5. Step 8 until it shows every machine updated, then steps 9 and 11, then
-     [IMAGE.md steps 1 and 2](IMAGE.md#1-get-harbors-ca) on every machine that pushes or pulls.
+     [IMAGE.md steps 1 and 2](IMAGE.md#1-get-harbors-ca) on every machine that pushes or pulls. With
+     [CICD.md](CICD.md), run its step 3 again for each cluster and Git server: it refreshes the ConfigMap
+     `harbor-ca`.
      Step 11 tests one node: run before step 8 ends, it shows `CA: …` on a node not yet replaced
      and `OK: …` on a new one, while other nodes still cannot pull. If your new certificate is
      signed by the same root CA as before, VKS may update no node: run step 11 instead of waiting
@@ -2594,9 +2598,11 @@ else
   if [ "$N" != 3 ] || [ "$(grep -c -E '^(hostname|tlsCertificate):' "$VALUES.new")" != 2 ]; then
     rm -f "$VALUES.new"
     echo "FAILED: the file did not come out as expected; $VALUES is as it was"
-  else
-    mv "$VALUES.new" "$VALUES"
+  elif mv -f "$VALUES.new" "$VALUES"; then
     grep -E '^  (tls\.crt|tls\.key|ca\.crt):' "$VALUES"
+  else
+    rm -f "$VALUES.new"
+    echo "FAILED: $VALUES was not replaced (see the error above); it is as it was"
   fi
 fi
 rm -rf "$TMP"
@@ -2667,7 +2673,8 @@ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TMP
 **Expect:** the certificate's `subject=` and `notAfter=`, then `tls.crt: |`, `tls.key: |` and
 `ca.crt: |`. With the three variables `""`: `tls.crt:`, `tls.key:` and `ca.crt:` only.
 
-**If not:** `NOT WRITTEN: …` names the file or check that failed; the file is as it was. A
+**If not:** `NOT WRITTEN: …` or `FAILED: … was not replaced …` names the file, check or error that failed;
+the file is as it was. A
 certificate refused for its name (`no DNS:…`) or its usage (`TLS Web Server Authentication`): ask
 your certificate team for a TLS server certificate with `DNS:<HARBOR_FQDN>`. Do not
 paste a file this block refused into the vSphere Client: a wrong `ca.crt` stops VKS cluster

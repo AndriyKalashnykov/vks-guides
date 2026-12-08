@@ -1,8 +1,8 @@
 # Harbor with a certificate from your ACME CA, end to end
 
 At the end, Harbor on the Supervisor serves a certificate from your own ACME CA: browsers, podman,
-docker and the nodes of your VKS clusters trust it through your root CA, and cert-manager on the
-Supervisor renews it. Nothing is installed for this: cert-manager is part of the Supervisor. Harbor
+docker and the nodes of your VKS clusters trust it through your root CA, and cert-manager, the
+Supervisor's certificate manager, renews it. Nothing is installed for this: cert-manager is part of the Supervisor. Harbor
 does not take a renewed certificate by itself, so every renewal, about every 20 days, ends with
 a vCenter administrator giving it to Harbor in the vSphere Client (step 11).
 
@@ -34,7 +34,8 @@ The words this page uses:
 - an **Issuer** tells cert-manager, the Supervisor's certificate manager, where and how to ask for
   certificates, and a **Certificate** tells it which name to ask for; it keeps the result in a Secret.
 
-The same words are in the [Glossary](GLOSSARY.md).
+The [Glossary](GLOSSARY.md) also explains ACME, the dns-01 challenge, the DNS key, the root CA, the
+intermediate CA and the Issuer.
 
 ## Prerequisites
 
@@ -42,7 +43,8 @@ The same words are in the [Glossary](GLOSSARY.md).
   [ACME-CA.md](ACME-CA.md#prerequisites) (CA administrator). The CA and the DNS zone run on one Linux
   server outside every VKS cluster. If your organization already runs an ACME CA that accepts only the
   dns-01 challenge, or DNS that takes signed updates and grants each key exact names, use it;
-- Harbor installed with [HARBOR.md](HARBOR.md) steps 1 to 9, and its Prerequisites (a vCenter
+- Harbor installed with [HARBOR.md](HARBOR.md) steps 1 to 9 (a new Harbor: in the order step 1 gives), and its
+  Prerequisites (a vCenter
   administrator's SSO user with a [Supervisor login](SUPERVISOR-LOGIN.md)). Run the blocks of this page on
   the machine that ran HARBOR.md's blocks: they read Harbor's name from its folder
   `~/.config/vks-guides/harbor-<SUPERVISOR_CONTEXT>`;
@@ -55,7 +57,7 @@ registry, also the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-fir
 
 | from | to | port | for |
 |---|---|---|---|
-| your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor kubeconfig (steps 1, 4 to 7, 11 and 12) |
+| your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor kubeconfig (steps 1, 4 to 9, 11 and 12) |
 | your machine (laptop or jump box) | the DNS server | 22 | reading the DNS key (step 4) |
 | the Supervisor control plane (its workload-network addresses; with NSX, the Supervisor's egress address) (cert-manager) | the CA server | 443 | ACME (steps 5, 6 and each renewal) |
 | the Supervisor control plane (cert-manager) | the DNS server | 53 | writing (DNS UPDATE), checking and removing the TXT record (step 6 and each renewal) |
@@ -63,8 +65,8 @@ registry, also the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-fir
 | the DNS servers your clusters and users ask | the DNS server | 53 | Harbor's name, which is in the zone |
 | your browser | vCenter (the vSphere Client) | 443 | giving Harbor the certificate (steps 8 and 11) |
 | your machine and your browser | Harbor's address | 443 | checks, podman or docker, web page (steps 8 to 12) |
-| your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (steps 1 and 9) |
-| the VKS cluster's nodes | Harbor's address | 443 | pulling images from Harbor (step 9) |
+| your machine (laptop or jump box) | the VKS cluster's API address (in its kubeconfig) | 6443 | kubectl (steps 1, 9, 10 and 12) |
+| the VKS cluster's nodes | Harbor's address | 443 | pulling images from Harbor (steps 9 and 12) |
 
 ## 1. Choose Harbor's name
 
@@ -72,10 +74,14 @@ Your CA signs only names one label under its zone, such as `harbor.k8s.example.c
 must be one. The **vCenter administrator** picks it and the **DNS administrator** agrees to it, since each
 name belongs to one DNS key.
 
-- **A new Harbor:** give it that name in [HARBOR.md step 4](HARBOR.md#4-write-the-configuration-file),
-  and get its address record from the DNS administrator in step 3 below instead of HARBOR.md step 7's
-  *Get a DNS record*. Do this page before you create VKS clusters if you can: then no node is replaced
-  in step 8.
+- **A new Harbor:** give it that name in [HARBOR.md step 4](HARBOR.md#4-write-the-configuration-file)
+  and do HARBOR.md steps 1 to 7's [*Find the address and wait for
+  Harbor*](HARBOR.md#find-the-address-and-wait-for-harbor). Then do step 2 below, and have the DNS
+  administrator run only [Add an address record](ACME-DNS.md#add-an-address-record) (`HOST` the first
+  label of Harbor's name, `ADDRESS` the address HARBOR.md step 7 printed) instead of HARBOR.md step
+  7's *Get a DNS record*. Then do HARBOR.md step 7's [*Check the DNS record*](HARBOR.md#check-the-dns-record)
+  to step 9, and go on with step 3 below (its item 3 then says `kept:`). Do this page before you create
+  VKS clusters if you can: then no node is replaced in step 8.
 - **A Harbor with a name outside the zone:** step 8 renames it and gives it the certificate in one
   vSphere Client change and one restart of Harbor's web server; the new CA replaces the nodes once (a
   rename alone replaces none, [HARBOR.md step 12](HARBOR.md#12-change-harbors-hostname-optional)). From
@@ -177,14 +183,16 @@ Harbor once their DNS caches expire, and no certificate is renewed.
 is built and checked, and the CA administrator sends the ACME directory address
 (`https://ca.k8s.example.com/acme/acme/directory`), `root.crt`, and, on another way than the file, its
 fingerprint ([ACME-CA.md step 7](ACME-CA.md#7-give-the-cluster-administrators-what-they-need)). The
-fingerprint is `ROOT_SHA256` in steps 5 and 7.
+fingerprint is `ROOT_SHA256` in steps 5 and 7. For Harbor, the check that item 2 places at item 11 comes at
+step 6 below.
 
 ## 3. Make Harbor's DNS key, grant its name, add its address
 
 **vCenter administrator:** send the DNS administrator three values:
 
-- Harbor's namespace on the Supervisor, `svc-harbor-…`, which [HARBOR.md step 1](HARBOR.md#1-check-the-supervisor)
-  prints;
+- Harbor's namespace on the Supervisor, `svc-harbor-…`, which [HARBOR.md step
+  7](HARBOR.md#find-the-address-and-wait-for-harbor) prints after `Harbor namespace:` (or step 1, run again,
+  after `namespace/`);
 - the Supervisor's address, which `kubectl --kubeconfig <Supervisor kubeconfig> config view --minify -o
   'jsonpath={.clusters[0].cluster.server}'` prints, without `https://` (such as `192.0.2.50:443`);
 - Harbor's name (step 1) and its address, which [HARBOR.md step
@@ -216,8 +224,9 @@ vSphere Namespace is refused in Harbor's namespace, and the DNS administrator's 
 2. DNS administrator, root on the DNS server: [Let your login read the
    key](ACME-DNS.md#let-your-login-read-the-key-root-on-the-dns-server).
 3. On that machine: [Hand the key to a vSphere Namespace
-   (Supervisor)](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor), with `VSPHERE_NAMESPACE` set
-   to Harbor's namespace, `KEY_NAME` and `VKS_API` as in step 3. The vCenter administrator's
+   (Supervisor)](ACME-DNS.md#hand-the-key-to-a-vsphere-namespace-supervisor), with `DNS_SSH` set to
+   `<DNS_USER>@<DNS server>` (item 1), `VSPHERE_NAMESPACE` set to Harbor's namespace, `KEY_NAME` and `VKS_API`
+   as in step 3. The vCenter administrator's
    Supervisor login stands in for the **Can edit** that block names.
 4. DNS administrator: [Take the reading away
    again](ACME-DNS.md#take-the-reading-away-again-root-on-the-dns-server).
@@ -711,7 +720,10 @@ web server restarts with it (pushes and pulls fail for that short time). Your ro
 VKS replaces the nodes of every VKS cluster on the Supervisor to give them the new CA: read what happens, how
 long it takes, and why pulls fail on a node not yet replaced, in [HARBOR.md step
 13](HARBOR.md#13-use-your-organizations-certificate-optional) (*On an installed Harbor*). No order of steps
-avoids that gap.
+avoids that gap. In a test with one control-plane node and one or two workers per cluster, the last old node
+was gone 7 to 12 minutes after **FINISH**; a cluster with more nodes takes longer, and step 12 replaces them
+again. Each machine and pipeline that trusts Harbor's current CA also fails from the restart until it trusts
+your root CA (step 10).
 
 Do [HARBOR.md step 13](HARBOR.md#13-use-your-organizations-certificate-optional)'s items 1 to 4 for an
 installed Harbor (its item 5 is steps 9 and 10 below), with these changes:
@@ -720,7 +732,8 @@ installed Harbor (its item 5 is steps 9 and 10 below), with these changes:
 - in [Write the certificate into the file](HARBOR.md#write-the-certificate-into-the-file), set the three
   variables to the lines that step 7 printed;
 - for a Harbor that this renames (step 1), only the last sentence of HARBOR.md step 12's item 2 applies
-  (step 6 above wrote the new name, and step 7 stands in for *Request the certificate*): in the vSphere
+  (its *Write the new name into the file* wrote the new name before step 6, as step 1 says, and step 7
+  stands in for *Request the certificate*): in the vSphere
   Client paste the whole file, which holds the new name and the certificate, in one **FINISH**; then run step 13's
   [Restart Harbor's web server](HARBOR.md#restart-harbors-web-server-1), which waits for this certificate.
   Then do step 12's item 5 and change everything that uses the old name (step 1).
@@ -739,6 +752,12 @@ nodes resolve <Harbor's name> and trust its certificate`.
 
 - **podman and docker:** [IMAGE.md step 1](IMAGE.md#1-get-harbors-ca) and [step 2](IMAGE.md#2-trust-harbors-ca).
   Harbor hands out your root CA as its CA now, so the CA these steps fetch is your root CA.
+- **Pipelines built with [CICD.md](CICD.md):** after step 9, run [CICD.md
+  step 3](CICD.md#3-give-the-cluster-two-harbor-robots) again on the machine that ran HARBOR.md step 9, once
+  for each `VKS_CLUSTER` and `GIT_SERVER` you ran it with, with that cluster's kubeconfig there (or copy the
+  new `harbor-ca.crt` into the Harbor folder of the machine that ran CICD.md, and run it there): it refreshes
+  the ConfigMap `harbor-ca` with your root CA and prints `configmap/harbor-ca configured`. Until then builds
+  cannot push.
 - **Browsers:** [USER-IDP-LOGIN.md step
   2](USER-IDP-LOGIN.md#2-trust-the-cas-once-on-the-machine-whose-browser-you-sign-in-with), with `CA_FILE` set
   to `root.crt`. On Linux set both `CA_NAME` and `OLD_NAME` to a name of your own, such as `ACME root CA
@@ -878,8 +897,11 @@ cert-manager cannot renew.
 13](HARBOR.md#13-use-your-organizations-certificate-optional) says at its end: set `HARBOR_TLS_CRT`,
 `HARBOR_TLS_KEY` and `HARBOR_CA_CRT` to `""` and do its items again. Harbor then serves its earlier CA, and
 VKS replaces the nodes again; after its HARBOR.md step 9, clients trust Harbor's CA again with [IMAGE.md steps 1
-and 2](IMAGE.md#1-get-harbors-ca), compared with step 9's fingerprint. Harbor keeps its name and its address
-record.
+and 2](IMAGE.md#1-get-harbors-ca), compared with step 9's fingerprint, and pipelines with [CICD.md step
+3](CICD.md#3-give-the-cluster-two-harbor-robots) again, as in step 10. Harbor keeps its name and its address
+record. Its name stays in your zone, so keep the DNS server running, or rename Harbor with [HARBOR.md step
+12](HARBOR.md#12-change-harbors-hostname-optional). Browsers keep trusting your root CA (step 10); remove it
+there only if no other app uses it.
 
 Then run this block on the same machine to stop the renewals and delete what this page made. It reads everything
 it needs before it deletes anything. It stops while `harbor-data-values.yml` still holds a certificate. It also
@@ -1126,7 +1148,8 @@ the first run deleted everything.
 - `FAILED: … still holds a certificate` or `FAILED: Harbor at … still serves a certificate from your ACME CA`: do
   HARBOR.md step 13 with the three variables `""` first, as above, until Harbor serves its own certificate again.
 - `FAILED: …harbor-root-ca.crt … (step 7) is missing …`: run the block on the machine that ran step 7, or run step 7
-  again, which writes it while the Certificate `harbor-acme` is there, then this block.
+  again, which writes it while the Certificate `harbor-acme` is there, then this block. If you run step 7 again here,
+  delete the folder `acme` on the machine that ran it before too: it holds Harbor's private key.
 - `FAILED: the certificate Harbor serves … could not be read`: your machine cannot resolve Harbor's name, the
   `hostname:` line of `harbor-data-values.yml`, or reach it on port 443 (Prerequisites table).
 - `FAILED: cannot tell whether the certificate Harbor serves …`: the lines above it say why the check could not
@@ -1159,8 +1182,8 @@ that does not name it.
 | Harbor's namespace | `svc-harbor-…` | the Supervisor, when Harbor is installed (HARBOR.md step 1 prints it) | ACME-DNS.md steps 4 to 6 (`VSPHERE_NAMESPACE`, `APP_NAMESPACE`); steps 5 to 7, 11 and 12 find it themselves |
 | the Supervisor's address | `192.0.2.50:443` | the Supervisor kubeconfig (step 3) | ACME-DNS.md steps 4 to 6 (`VKS_API`) |
 | the DNS key's name | `supervisor-svc-harbor-…` | ACME-DNS.md step 4 (`KEY_NAME`) | ACME-DNS.md steps 5 and 6, steps 5 and 12 (`KEY_NAME`) |
-| Harbor's name | `harbor.k8s.example.com` | HARBOR.md step 4 or step 12 (`hostname:` in `harbor-data-values.yml`) | ACME-DNS.md step 5 (`APP_HOST`), the address record (`HOST`), steps 6, 7 and 11 |
-| Harbor's address | the address HARBOR.md step 7 prints | the Supervisor | the address record (step 3, `ADDRESS`) |
+| Harbor's name | `harbor.k8s.example.com` | HARBOR.md step 4 or step 12 (`hostname:` in `harbor-data-values.yml`) | ACME-DNS.md step 5 (`APP_HOST`), the address record (`HOST`), steps 1, 6, 7, 11 and 12 |
+| Harbor's address | the address HARBOR.md step 7 prints | the Supervisor | the address record (step 1 for a new Harbor, else step 3; `ADDRESS`) |
 | `SUPERVISOR_CONTEXT` | `supervisor` | your Supervisor login | every block of this page and of HARBOR.md |
 
 ## References

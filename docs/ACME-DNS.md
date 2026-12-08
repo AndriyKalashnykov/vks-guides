@@ -487,7 +487,8 @@ the same `ok:`.
 
 Do this after `ok: … serves …`, so that the clusters, the CA's clients and your users find the zone. First list the names that your DNS
 holds under `k8s.example.com` today: each one stops answering once the zone is delegated, until it has a record in the new zone. Then, in the
-DNS that holds `example.com`, delegate `k8s.example.com` to one name server, `ns.k8s.example.com`, with `DNS_IP` as its glue record. If your
+DNS that holds `example.com`, delegate `k8s.example.com` to one name server, `ns.k8s.example.com`, with `DNS_IP` as its glue record (the address of
+`ns.k8s.example.com`, kept in that DNS too). If your
 DNS cannot delegate, have every DNS server that your clusters and users ask forward `k8s.example.com` to `DNS_IP`.
 
 Ask whoever runs the DNS that holds `example.com` for that list of names, and check the zone from a pod in a VKS cluster too, not only as
@@ -505,7 +506,7 @@ An app's name needs its address record in this zone too, for its users: [Add an 
 **If not:** where cert-manager later says `Could not find the SOA record`, your clusters' DNS does not find the zone: correct the delegation or
 the forwarding. For a vSphere Namespace that check comes only at [ARGOCD.md 12.2](ARGOCD.md#122-request-the-certificate): a Certificate that
 does not get `Ready` (its **If not**). The Supervisor asks the DNS servers set for its workload network; the vSphere administrator sees them in
-the vSphere Client: **Workload Management** → **Supervisors** → *the Supervisor* → **Configure** → **Network**.
+the vSphere Client: **Supervisor Management** → **Supervisors** → *the Supervisor* → **Configure** → **Supervisor** → **Network**.
 
 ### Add an address record
 
@@ -1561,7 +1562,8 @@ same `ok:` line. Then tell the namespace's user the DNS server's address, the ke
 
 **If not:**
 - `FAILED: … is not for https://…`: the Supervisor kubeconfig names another address than step 4 recorded. Set `VKS_API` to what the
-  namespace's user sent for step 4; change nothing in the record to get past this.
+  namespace's user sent for step 4; change nothing in the record to get past this. Or, when your own Supervisor login uses another
+  address of the same Supervisor, log in again ([SUPERVISOR-LOGIN.md](SUPERVISOR-LOGIN.md)) at the address the namespace's user uses.
 - `FAILED: KEY_NAME is not …`: the key's name is `supervisor-` and the vSphere Namespace's name (with `-2` to `-9` if step 4 said so).
 - `FAILED: … is there and holds another value`: after *Change a key*, set `REPLACE="yes"` and run the block again. Otherwise ask the
   namespace's user what that Secret is first.
@@ -1579,9 +1581,9 @@ same `ok:` line. Then tell the namespace's user the DNS server's address, the ke
 
 ### Take the reading away again (root on the DNS server)
 
-Run this after the hand-over if `DNS_USER` should not be able to read the key without a password any more, and when the key is revoked. It deletes
-the line that *Let your login read the key* wrote for `sudo`. The record of step 4 stays as long as the key is there; after *Revoke a key* it is deleted
-too. Before the next hand-over run *Let your login read the key* again. Set `KEY_NAME`.
+Run this right after each hand-over, so that `DNS_USER` can no longer read the key without a password, and again after *Revoke a key*. It
+deletes the line that *Let your login read the key* wrote for `sudo`; the record of step 4 stays as long as the key is there, and
+after *Revoke a key* this block deletes it too. Before the next hand-over run *Let your login read the key* again. Set `KEY_NAME`.
 
 <details>
 <summary><b>Root shell on the DNS server (bash or zsh)</b></summary>
@@ -1746,8 +1748,8 @@ is refused as soon as `named` has loaded the new one, and records in the zone st
 new key is in its Secret, so: wait until the namespace has no open Challenge, run this, at once
 [Put a changed key in the Secret](#put-a-changed-key-in-the-secret-dns-administrator) (step 6; for a vSphere Namespace on the Supervisor,
 [Let your login read the key](#let-your-login-read-the-key-root-on-the-dns-server) again, then
-[Hand the key to a vSphere Namespace (Supervisor)](#hand-the-key-to-a-vsphere-namespace-supervisor) with `REPLACE="yes"`), then have the
-app team check its Issuer.
+[Hand the key to a vSphere Namespace (Supervisor)](#hand-the-key-to-a-vsphere-namespace-supervisor) with `REPLACE="yes"`), then
+[Take the reading away again](#take-the-reading-away-again-root-on-the-dns-server), then have the app team check its Issuer.
 No order is without a gap. Set `KEY_NAME`.
 
 <details>
@@ -2040,8 +2042,8 @@ fi
 run [Take the reading away again](#take-the-reading-away-again-root-on-the-dns-server), so that the record goes and the name is free, and have
 the cluster administrator run [Take the right away](#take-the-right-away-cluster-administrator). For a key handed to a vSphere Namespace, this page made
 no RoleBinding: delete the key's Secret there instead (in Harbor's namespace the vCenter administrator does,
-[ACME-HARBOR.md step 12](ACME-HARBOR.md#12-go-back-to-harbors-own-certificate)), and ask the vCenter administrator to remove the
-**Can edit** on that vSphere Namespace that was given to you for the hand-over, if nothing else needs it.
+[ACME-HARBOR.md step 12](ACME-HARBOR.md#12-go-back-to-harbors-own-certificate)), and, if a **Can edit** on that vSphere Namespace
+was given to you for the hand-over (not for Harbor's namespace), ask the vCenter administrator to remove it if nothing else needs it.
 
 **If not:**
 - `FAILED: the TXT records … were not deleted`: `named` does not run, or does not accept the key: step 7.

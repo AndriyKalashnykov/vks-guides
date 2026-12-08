@@ -2090,7 +2090,8 @@ also renews the certificate before it ends. This one asks for `ARGOCD_HOST`, a n
 `DNS_ZONE` that the DNS administrator granted to the key. cert-manager writes a record into
 your zone, the CA reads it and signs, and cert-manager keeps the certificate and its key in the
 Secret `<instance>-custom-tls`. The block waits up to 5 minutes, then lists each part of the
-request. Set `ARGOCD_INSTANCE` as in step 4 and `ARGOCD_HOST` to ArgoCD's host name.
+request. Set `ARGOCD_INSTANCE` to the instance's name from step 1, or `argocd-1` when 12.4 will create
+it, and `ARGOCD_HOST` to ArgoCD's host name.
 
 <details>
 <summary><b>Linux, macOS, WSL (bash or zsh)</b></summary>
@@ -2160,7 +2161,8 @@ if ($LASTEXITCODE -eq 0) {
 **Expect:** `certificate.cert-manager.io/<instance>-tls created`, then after about a minute
 `… condition met`, then the request's parts: the certificate `READY` `True` with `SECRET`
 `<instance>-custom-tls`, its certificaterequest `APPROVED` `True` and `READY` `True`, its order
-`STATE` `valid`, and no challenge left.
+`STATE` `valid`, and no challenge left (cert-manager's steps: the certificaterequest is its request to your
+CA, the order the ACME order, and the challenge the record it writes).
 
 **If not:**
 - `timed out waiting for the condition`: run the block's last `kubectl` line alone to see where the
