@@ -236,7 +236,11 @@ blocks; there is nothing to build.
   and the password could have been typed (the reader renews the login and runs the block again). Its
   exit code says nothing (it exits 1 after a switch when plugin discovery fails): capture its output
   and go on only when it holds `Successfully activated context '<name>'`, else print the output and
-  `FAILED: the VCF CLI is not on context …`.
+  `FAILED: the VCF CLI is not on context …`. `vcf context refresh` asks `[y/N]` about stale namespace
+  contexts and reads the answer from stdin (it opens /dev/tty but never reads it; MEASURED 2026-12-08
+  with `vcf context delete`, which prints the same prompt): write it `… </dev/null` (PowerShell:
+  `$null | vcf context refresh …`); a raw paste otherwise loses the next line and a bracketed one waits
+  for typing.
   A program that queries the terminal (`vcf cluster …` from plugin 3.7.1 on: termenv sends OSC 11
   and reads the answer from the terminal, not stdin) swallows the pasted lines still waiting, so
   nothing may follow the compound command that runs it; the check of its result goes inside that
