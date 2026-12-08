@@ -19,7 +19,7 @@ Who does what:
 - whoever runs your organization's DNS, if that is not you: the delegation in step 3;
 - you again for step 6, as an SSO user who may log in to the cluster, after its administrator has run step 6's first block (and, when a key is
   revoked, the second one); for a vSphere Namespace on the Supervisor (ArgoCD's certificate), you, with **Can edit** on it: its user sends you
-  what step 4 needs and has no login on this server;
+  what step 4 needs and has no login on this server; for Harbor's namespace (`svc-harbor-…`), you with a vCenter administrator;
 - the CA administrator runs [ACME-CA.md](ACME-CA.md), and each app team makes its cert-manager Issuer and certificates (no guide yet).
 
 The two pages for the server need each other: the CA's name must resolve, and the CA reads the zone. The order:
@@ -580,7 +580,11 @@ line about the reload and thaw. Then `dig +short @192.0.2.10 argocd.k8s.example.
   run `rndc thaw k8s.example.com`, then the block again.
 - A terminal closed or a Ctrl-C while the block ran: the zone may be frozen, and no key can write to it: run `rndc thaw k8s.example.com`.
 
-To take a record out, nothing in this page does it yet: `rndc freeze`, delete its line, raise the serial, `rndc thaw`.
+To take a record out (no block yet), as root on the DNS server: `rndc freeze <zone>`; in `/var/lib/bind/<zone>.zone`
+delete the line `<name>. … A …` (each name is written in full, with its trailing dot) and add 1 to the serial, the first
+number after the SOA record's two names; `named-checkzone <zone> /var/lib/bind/<zone>.zone` must print `OK`; then `rndc thaw <zone>`. Keep the
+file's owner `bind`: write it back with `cat new > file`, not an editor that saves a new file as root. Until the thaw no key
+can write to the zone.
 
 ## 4. Make one DNS key for each app namespace
 
@@ -595,7 +599,8 @@ Set `KEY_NAME` to the cluster's and the namespace's name, joined by `-` (62 char
 administrator's `kubectl --kubeconfig <admin file> config view --minify -o 'jsonpath={.clusters[0].cluster.server}'` prints, without
 `https://`.
 
-For a vSphere Namespace on the Supervisor ([ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca)), set `VSPHERE_NAMESPACE`
+For a vSphere Namespace on the Supervisor ([ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca)) or Harbor's namespace
+`svc-harbor-…` ([ACME-HARBOR.md](ACME-HARBOR.md)), set `VSPHERE_NAMESPACE`
 and `APP_NAMESPACE` both to that vSphere Namespace, `VKS_CLUSTER` to `supervisor` and `KEY_NAME` to `supervisor-<that vSphere Namespace>`.
 `VKS_API` is what the namespace's user sends you: the output of `kubectl --kubeconfig <Supervisor kubeconfig> config view --minify -o
 'jsonpath={.clusters[0].cluster.server}'`, without `https://` (such as `192.0.2.50:443`).
@@ -1419,7 +1424,9 @@ A Challenge that failed with `dns: bad authentication` meanwhile stays until the
 Run this once for a key of a vSphere Namespace on the Supervisor ([ARGOCD.md step 12](ARGOCD.md#12-use-a-certificate-from-your-acme-ca)),
 after *Let your login read the key*; after [Change a key](#change-a-key), run *Let your login read the key* again, then this block with
 `REPLACE` set to `yes`. You, the DNS administrator, run it: it needs your login on the DNS server, the one *Let your login read the key*
-names, and **Can edit** on the vSphere Namespace. The namespace's user has no login on the DNS server. It stops if the Supervisor
+names, and **Can edit** on the vSphere Namespace. For Harbor's namespace (`svc-harbor-…`, [ACME-HARBOR.md](ACME-HARBOR.md) step 4), where
+a **Can edit** user of another vSphere Namespace is refused and a vCenter administrator can work, run it together with a vCenter administrator, on one machine with your ssh login and their
+Supervisor login. The namespace's user has no login on the DNS server. It stops if the Supervisor
 kubeconfig is of another address than `VKS_API`. It then reads the key and its record from the DNS server over ssh, refuses anything that is
 not exactly this namespace's record and one whole key, and creates the Secret `KEY_NAME` in the vSphere Namespace with the key under
 `secret`. It reads the Secret back and compares it with what it sent, and prints neither. A Secret of that name that holds the same key is
@@ -1563,7 +1570,8 @@ same `ok:` line. Then tell the namespace's user the DNS server's address, the ke
   send a whole key`: as in [Hand the key over the first time](#hand-the-key-over-the-first-time-dns-administrator).
 - `FAILED: … written and not read back`: run the block again; it then says `kept:`.
 - `FAILED: … does NOT hold the key that was sent`: something on the Supervisor changes Secrets as they are made; ask the vSphere administrator.
-- `Forbidden`: your SSO user has no **Can edit** on the vSphere Namespace. `Unauthorized`: [Renew the Supervisor
+- `Forbidden`: your SSO user has no **Can edit** on the vSphere Namespace; for Harbor's namespace, use a vCenter administrator's login.
+  `Unauthorized`: [Renew the Supervisor
   login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login), then run the block again.
 - `field is immutable`: the Secret there is not this guide's (another type, or made immutable): ask the namespace's user to delete it, then
   run the block again.
@@ -2029,7 +2037,10 @@ fi
 
 **Expect:** `ok: the key … is revoked; its file and its names' TXT records are deleted`. Run again: `kept: there is no key …`. Then
 run [Take the reading away again](#take-the-reading-away-again-root-on-the-dns-server), so that the record goes and the name is free, and have
-the cluster administrator run [Take the right away](#take-the-right-away-cluster-administrator).
+the cluster administrator run [Take the right away](#take-the-right-away-cluster-administrator). For a key handed to a vSphere Namespace, this page made
+no RoleBinding: delete the key's Secret there instead (in Harbor's namespace the vCenter administrator does,
+[ACME-HARBOR.md step 12](ACME-HARBOR.md#12-go-back-to-harbors-own-certificate)), and ask the vCenter administrator to remove the
+**Can edit** on that vSphere Namespace that was given to you for the hand-over, if nothing else needs it.
 
 **If not:**
 - `FAILED: the TXT records … were not deleted`: `named` does not run, or does not accept the key: step 7.

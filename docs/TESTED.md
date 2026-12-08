@@ -92,6 +92,7 @@ Group page: [Operations and observability](OPERATE.md).
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | part | — | part | — | n/a | part |
 | [Run a small ACME CA](ACME-CA.md) | part | — | — | — | — | — |
 | [Run a DNS zone for your ACME CA](ACME-DNS.md) | part | — | — | — | — | — |
+| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | part | — | — | — | — | — |
 | [Headlamp](HEADLAMP.md) | part | part | part | part | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |

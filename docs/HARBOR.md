@@ -1991,18 +1991,26 @@ EOF
     n=$((n + 1)); sleep 5
     M="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n default get events --field-selector "involvedObject.uid=$PUID,reason=Failed" -o jsonpath='{.items[*].message}')"
   done
+  NODE=""
+  if [ -n "$PUID" ]; then NODE="$(kubectl --kubeconfig "$VKS_KUBECONFIG" -n default get pod harbor-pull-check -o jsonpath='{.spec.nodeName}')" || NODE=""; fi
+  ON="(on node ${NODE:-none})"
   kubectl --kubeconfig "$VKS_KUBECONFIG" -n default delete pod harbor-pull-check --ignore-not-found >/dev/null
   case "${PUID:+made}:$M" in
     :*)               echo "FAILED: cannot make or read the test pod (see the error above)" ;;
-    "made:")          echo "NO ANSWER: the cluster reported no pull attempt in 90 seconds" ;;
-    *"no such host"*) echo "DNS: the nodes cannot resolve $HARBOR_FQDN" ;;
+    "made:")          echo "NO ANSWER: the cluster reported no pull attempt in 90 seconds $ON" ;;
+    *"no such host"*) echo "DNS: the nodes cannot resolve $HARBOR_FQDN $ON"
+                      printf 'kubelet: %s\n' "$M" ;;
     *"certificate is valid for"*|*"not valid for any names"*)
-                      echo "NAME: the certificate at $HARBOR_FQDN is not for that name" ;;
-    *"unknown authority"*) echo "CA: the nodes do not trust the certificate of $HARBOR_FQDN" ;;
-    *x509*)           echo "OTHER: $M" ;;
+                      echo "NAME: the certificate at $HARBOR_FQDN is not for that name $ON"
+                      printf 'kubelet: %s\n' "$M" ;;
+    *"unknown authority"*) echo "CA: the nodes do not trust the certificate of $HARBOR_FQDN $ON"
+                      printf 'kubelet: %s\n' "$M" ;;
+    *x509*)           echo "OTHER: the nodes cannot pull from $HARBOR_FQDN $ON"
+                      printf 'kubelet: %s\n' "$M" ;;
     *"not found"*|*"access denied"*|*nauthorized*|*insufficient_scope*)
-                      echo "OK: the nodes resolve $HARBOR_FQDN and trust its certificate" ;;
-    *)                echo "OTHER: $M" ;;
+                      echo "OK: the nodes resolve $HARBOR_FQDN and trust its certificate $ON" ;;
+    *)                echo "OTHER: the nodes cannot pull from $HARBOR_FQDN $ON"
+                      printf 'kubelet: %s\n' "$M" ;;
   esac
 fi
 ```
@@ -2053,19 +2061,45 @@ spec:
     $n++; Start-Sleep -Seconds 5
     $M = "$(kubectl --kubeconfig $VKS_KUBECONFIG -n default get events --field-selector "involvedObject.uid=$PUID,reason=Failed" -o 'jsonpath={.items[*].message}')"
   }
+  $NODE = ''
+  if ($PUID) {
+    $global:LASTEXITCODE = $null
+    $NODE = "$(kubectl --kubeconfig $VKS_KUBECONFIG -n default get pod harbor-pull-check -o 'jsonpath={.spec.nodeName}')"
+    if ($LASTEXITCODE -ne 0) { $NODE = '' }
+  }
+  $ON = if ($NODE) { "(on node $NODE)" } else { "(on node none)" }
   kubectl --kubeconfig $VKS_KUBECONFIG -n default delete pod harbor-pull-check --ignore-not-found | Out-Null
-  if (-not $PUID) { "FAILED: cannot make or read the test pod (see the error above)" } elseif (-not $M) { "NO ANSWER: the cluster reported no pull attempt in 90 seconds" } elseif ($M -like '*no such host*') { "DNS: the nodes cannot resolve $HARBOR_FQDN" } elseif ($M -like '*certificate is valid for*' -or $M -like '*not valid for any names*') {
-    "NAME: the certificate at $HARBOR_FQDN is not for that name"
-  } elseif ($M -like '*unknown authority*') { "CA: the nodes do not trust the certificate of $HARBOR_FQDN" } elseif ($M -like '*x509*') { "OTHER: $M" } elseif ($M -like '*not found*' -or $M -like '*access denied*' -or $M -like '*nauthorized*' -or $M -like '*insufficient_scope*') {
-    "OK: the nodes resolve $HARBOR_FQDN and trust its certificate"
-  } else { "OTHER: $M" }
+  if (-not $PUID) {
+    "FAILED: cannot make or read the test pod (see the error above)"
+  } elseif (-not $M) {
+    "NO ANSWER: the cluster reported no pull attempt in 90 seconds $ON"
+  } elseif ($M -like '*no such host*') {
+    "DNS: the nodes cannot resolve $HARBOR_FQDN $ON"
+    "kubelet: $M"
+  } elseif ($M -like '*certificate is valid for*' -or $M -like '*not valid for any names*') {
+    "NAME: the certificate at $HARBOR_FQDN is not for that name $ON"
+    "kubelet: $M"
+  } elseif ($M -like '*unknown authority*') {
+    "CA: the nodes do not trust the certificate of $HARBOR_FQDN $ON"
+    "kubelet: $M"
+  } elseif ($M -like '*x509*') {
+    "OTHER: the nodes cannot pull from $HARBOR_FQDN $ON"
+    "kubelet: $M"
+  } elseif ($M -like '*not found*' -or $M -like '*access denied*' -or $M -like '*nauthorized*' -or $M -like '*insufficient_scope*') {
+    "OK: the nodes resolve $HARBOR_FQDN and trust its certificate $ON"
+  } else {
+    "OTHER: the nodes cannot pull from $HARBOR_FQDN $ON"
+    "kubelet: $M"
+  }
 }
 ```
 
 </details>
 
 **Expect:** `pod/harbor-pull-check created`, then within a minute
-`OK: the nodes resolve <your Harbor name> and trust its certificate`.
+`OK: the nodes resolve <your Harbor name> and trust its certificate (on node <node name>)`. Every
+answer but `FAILED` names the node that tried the pull; the test pod is gone afterwards, so keep the
+`kubelet:` line under any other answer when you ask for help: it is the cluster's own message.
 
 **If not:**
 - `FAILED: … is missing`: run step 4, or SUPERVISOR-LOGIN.md's
@@ -2081,10 +2115,10 @@ spec:
   hostname is no longer the one in `harbor-data-values.yml`.
 - `CA: …`: the nodes are still being updated (step 8): run this again when that is over. Or the
   cluster is under another Supervisor, which this guide does not cover.
-- `OTHER: …` with `i/o timeout` or `connection refused`: the nodes resolve the name but cannot
-  reach the address: a network or firewall matter.
-- `OTHER: …` with `certificate has expired`: Harbor's certificate is out of date, or a node's
-  clock is wrong.
+- `OTHER: …` with `i/o timeout` or `connection refused` on its `kubelet:` line: the nodes resolve the
+  name but cannot reach the address: a network or firewall matter.
+- `OTHER: …` with `certificate has expired` on its `kubelet:` line: Harbor's certificate is out of
+  date, or a node's clock is wrong.
 - `NO ANSWER: …`: run `kubectl --kubeconfig <the VKS kubeconfig> -n default get events` and read
   the last lines.
 
@@ -2144,9 +2178,12 @@ else
   ( umask 077; sed "s/^hostname: .*/hostname: $HARBOR_NEW_FQDN/" "$VALUES" > "$VALUES.new" )
   N="$(diff "$VALUES" "$VALUES.new" | grep -c '^>')"
   if [ "$N" = 1 ] && grep -q -x -F "hostname: $HARBOR_NEW_FQDN" "$VALUES.new"; then
-    mv "$VALUES.new" "$VALUES"
-    grep '^hostname: ' "$VALUES"
-    echo "lines changed: $N"
+    if mv -f "$VALUES.new" "$VALUES"; then
+      grep '^hostname: ' "$VALUES"
+      echo "lines changed: $N"
+    else
+      echo "FAILED: $VALUES was not replaced (see the error above)"
+    fi
   else
     rm -f "$VALUES.new"
     echo "FAILED: the file did not come out as expected and was not changed"
@@ -2180,9 +2217,13 @@ if ($HARBOR_NEW_FQDN -cnotmatch '^[a-z0-9.-]+$' -or $HARBOR_NEW_FQDN -eq 'harbor
   $N = 0
   for ($i = 0; $i -lt $TXT.Count; $i++) { if ($TXT[$i] -cne $NEW[$i]) { $N++ } }
   if ($NEW.Count -eq $TXT.Count -and $N -eq 1) {
-    Move-Item -Force "$VALUES.new" $VALUES
-    $NEW | Where-Object { $_ -cmatch '^hostname: ' }
-    "lines changed: $N"
+    try {
+      Move-Item -Force -LiteralPath "$VALUES.new" -Destination $VALUES -ErrorAction Stop
+      $NEW | Where-Object { $_ -cmatch '^hostname: ' }
+      "lines changed: $N"
+    } catch {
+      "FAILED: $VALUES was not replaced ($($_.Exception.Message))"
+    }
   } else {
     Remove-Item -Force "$VALUES.new"
     "FAILED: the file did not come out as expected and was not changed"
@@ -2196,7 +2237,10 @@ if ($HARBOR_NEW_FQDN -cnotmatch '^[a-z0-9.-]+$' -or $HARBOR_NEW_FQDN -eq 'harbor
 
 **If not:**
 - `NOT WRITTEN: …`: set the value it names, or do the step it names, then run the block again.
-- `FAILED: …`: the file is laid out differently from what step 4 writes; it was not changed.
+- `FAILED: the file did not come out …`: the file is laid out differently from what step 4 writes; it was not
+  changed.
+- `FAILED: … was not replaced`: read the error above it (on Windows, in the brackets), such as the folder's owner
+  or free space, then run the block again.
 
 ### Restart Harbor's web server
 
@@ -2329,8 +2373,9 @@ or, for the key, made by *Request the certificate* below:
 Harbor keeps its own copy of your certificate, and nothing renews that copy: when the certificate
 is renewed, do this step again before the old one expires.
 
-<!-- NOT MEASURED: whether a renewal signed by the same root CA (only the server certificate
-changes) also replaces the VKS cluster nodes. The 2026-12-07 measurements changed the CA. -->
+<!-- MEASURED 2026-12-08: a renewal with the same intermediate and root CA (only the server certificate
+changes) replaced no VKS cluster machine in 30 minutes (1 control plane + 1 worker); step 11 OK at +5 and +30
+min. A change of the CA replaces the nodes (MEASURED 2026-12-07 and 2026-12-08). -->
 
 Ask for the certificate early: *Request the certificate* below makes the request, and your
 certificate team may take days.
