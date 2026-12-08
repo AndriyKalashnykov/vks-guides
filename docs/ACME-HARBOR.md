@@ -59,8 +59,10 @@ registry, also the hosts in [Registry hosts](PREREQS.md#registry-hosts-for-a-fir
 |---|---|---|---|
 | your machine (laptop or jump box) | the Supervisor's address | 443 | kubectl with the Supervisor kubeconfig (steps 1, 4 to 9, 11 and 12) |
 | your machine (laptop or jump box) | the DNS server | 22 | reading the DNS key (step 4, and after each *Change a key*, step 11) |
-| the Supervisor control plane (its workload-network addresses; with NSX, the Supervisor's egress address) (cert-manager) | the CA server | 443 | ACME (steps 5, 6 and each renewal) |
-| the Supervisor control plane (cert-manager) | the DNS server | 53 | writing (DNS UPDATE), checking and removing the TXT record (step 6 and each renewal) |
+| the Supervisor control plane (cert-manager; on a VDS network, its address on whichever of its networks routes to that server, the workload or the management network; with NSX, the source addresses the vSphere administrator names) | the CA server | 443 | ACME (steps 5, 6 and each renewal) |
+| the Supervisor control plane (as above) | the DNS servers set for the Supervisor's workload network | 53 (UDP and TCP) | finding your zone and its name server (steps 5, 6 and each renewal) |
+| the Supervisor control plane (as above) | the DNS servers set for the Supervisor's management network | 53 (UDP and TCP) | the CA's name and the DNS server's name (steps 5, 6 and each renewal) |
+| the Supervisor control plane (as above) | the DNS server | 53 | writing (DNS UPDATE), checking and removing the TXT record (step 6 and each renewal) |
 | the CA server | the DNS server | 53 | reading the TXT record |
 | the DNS servers your clusters and users ask | the DNS server | 53 | Harbor's name, which is in the zone |
 | your browser | vCenter (the vSphere Client) | 443 | giving Harbor the certificate (steps 8, 11 and 12) |
@@ -397,8 +399,9 @@ svc-harbor-…`, then `issuer.cert-manager.io/acme-issuer condition met`.
   name the DNS administrator told you.
 - `timed out waiting for the condition`: `kubectl --kubeconfig <Supervisor kubeconfig> -n <Harbor's
   namespace> describe issuer acme-issuer` shows why. An `x509:` error: `ROOT_CA_FILE` is not the root CA that
-  signed the address in `ACME_SERVER`. A connection error: the Supervisor cannot reach your CA
-  (Prerequisites table).
+  signed the address in `ACME_SERVER`. `no such host`: the DNS servers set for the Supervisor's management
+  network do not find the CA's name ([ACME-DNS.md, Delegate the zone](ACME-DNS.md#delegate-the-zone)). A connection error: the Supervisor
+  cannot reach your CA (Prerequisites table).
 - `Unauthorized`: run [Renew the Supervisor login](SUPERVISOR-LOGIN.md#renew-the-supervisor-login), then this
   block again. `Forbidden`: log in as a vCenter administrator.
 
