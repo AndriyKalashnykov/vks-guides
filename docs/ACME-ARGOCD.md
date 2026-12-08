@@ -65,7 +65,7 @@ Do the items in this order: each one needs what the items before it made.
    server. Do [Delegate the zone](ACME-DNS.md#delegate-the-zone). The Supervisor must find the zone
    through its own DNS servers, the ones set for its workload network (the vSphere administrator sees
    them in the vSphere Client: **Supervisor Management** → **Supervisors** → *your Supervisor* →
-   **Configure** → **Network**): its cert-manager asks them for the zone's name server. Nothing checks
+   **Configure** → **Supervisor** → **Network**): its cert-manager asks them for the zone's name server. Nothing checks
    this from the Supervisor before item 11: there, a Certificate that does not get `Ready` and
    `Could not find the SOA record` mean the Supervisor does not find the zone (12.2's **If not**).
 3. **CA administrator, and the root CA's owner for step 2: build the CA.** The CA signs only names that

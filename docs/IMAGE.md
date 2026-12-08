@@ -200,7 +200,7 @@ file that step 2 makes your engine trust.
 HARBOR_FQDN="harbor.example.test"
 IMAGE_DIR="$HOME/.config/vks-guides/image"
 
-mv "$IMAGE_DIR/${HARBOR_FQDN}-ca.crt.new" "$IMAGE_DIR/${HARBOR_FQDN}-ca.crt"
+mv -f "$IMAGE_DIR/${HARBOR_FQDN}-ca.crt.new" "$IMAGE_DIR/${HARBOR_FQDN}-ca.crt"
 ```
 
 **Windows (PowerShell):**
@@ -244,7 +244,7 @@ elif [ ! -s "$IMAGE_DIR/${HARBOR_FQDN}-ca.crt" ]; then
   echo "FAILED: no $IMAGE_DIR/${HARBOR_FQDN}-ca.crt (step 1 above: download it, or copy it from HARBOR.md step 9)"
 else
   mkdir -p "$HOME/.config/containers/certs.d/$HARBOR_FQDN" \
-    && cp "$IMAGE_DIR/${HARBOR_FQDN}-ca.crt" "$HOME/.config/containers/certs.d/$HARBOR_FQDN/ca.crt" \
+    && command cp "$IMAGE_DIR/${HARBOR_FQDN}-ca.crt" "$HOME/.config/containers/certs.d/$HARBOR_FQDN/ca.crt" \
     && echo "podman trusts $HARBOR_FQDN"
 fi
 ```

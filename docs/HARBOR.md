@@ -1397,7 +1397,7 @@ if (-not $SUP) { "FAILED: cannot read the Supervisor (see the error above)" } el
       "sha256 Fingerprint=$($F.Replace('-', ':'))"
       $H = if ((curl.exe -q -s --ssl-no-revoke --cacert "$CA.new" --connect-timeout 20 --max-time 30 -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
       "Harbor at https://$HARBOR_FQDN with this CA: http=$H"
-      if ($H -eq '200') { Move-Item -Force "$CA.new" $CA; "kept $CA" } else { Remove-Item -Force "$CA.new" }
+      if ($H -eq '200') { try { Move-Item -Force -ErrorAction Stop "$CA.new" $CA; "kept $CA" } catch { "FAILED: $CA was not replaced ($($_.Exception.Message))" } } else { Remove-Item -Force "$CA.new" }
     } catch {
       Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"
       "FAILED: no CA certificate read (see the error above)"
@@ -2405,7 +2405,9 @@ certificate team may take days.
      share your screen. Then step 6 *Empty the clipboard*.
   4. *Restart Harbor's web server* below.
   5. Step 8 until it shows every machine updated, then steps 9 and 11, then
-     [IMAGE.md steps 1 and 2](IMAGE.md#1-get-harbors-ca) on every machine that pushes or pulls.
+     [IMAGE.md steps 1 and 2](IMAGE.md#1-get-harbors-ca) on every machine that pushes or pulls. With
+     [CICD.md](CICD.md), run its step 3 again for each cluster and Git server: it refreshes the ConfigMap
+     `harbor-ca`.
      Step 11 tests one node: run before step 8 ends, it shows `CA: …` on a node not yet replaced
      and `OK: …` on a new one, while other nodes still cannot pull. If your new certificate is
      signed by the same root CA as before, VKS may update no node: run step 11 instead of waiting
@@ -2599,7 +2601,8 @@ else
   elif mv -f "$VALUES.new" "$VALUES"; then
     grep -E '^  (tls\.crt|tls\.key|ca\.crt):' "$VALUES"
   else
-    echo "FAILED: $VALUES was not replaced (see the error above)"
+    rm -f "$VALUES.new"
+    echo "FAILED: $VALUES was not replaced (see the error above); it is as it was"
   fi
 fi
 rm -rf "$TMP"
@@ -2658,8 +2661,7 @@ if ($ERR) { "NOT WRITTEN: $ERR" } else {
   if (@($OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' }).Count -ne 3) {
     "FAILED: the file did not come out as expected; $VALUES is as it was"
   } else {
-    [IO.File]::WriteAllText($VALUES, ($OUT -join "`n") + "`n")
-    $OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' }
+    try { [IO.File]::WriteAllText($VALUES, ($OUT -join "`n") + "`n"); $OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' } } catch { "FAILED: $VALUES was not replaced ($($_.Exception.Message)); it is as it was" }
   }
 }
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TMP
@@ -2670,7 +2672,8 @@ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TMP
 **Expect:** the certificate's `subject=` and `notAfter=`, then `tls.crt: |`, `tls.key: |` and
 `ca.crt: |`. With the three variables `""`: `tls.crt:`, `tls.key:` and `ca.crt:` only.
 
-**If not:** `NOT WRITTEN: …` names the file or check that failed; the file is as it was. A
+**If not:** `NOT WRITTEN: …` or `FAILED: … was not replaced …` names the file, check or error that failed;
+the file is as it was. A
 certificate refused for its name (`no DNS:…`) or its usage (`TLS Web Server Authentication`): ask
 your certificate team for a TLS server certificate with `DNS:<HARBOR_FQDN>`. Do not
 paste a file this block refused into the vSphere Client: a wrong `ca.crt` stops VKS cluster
