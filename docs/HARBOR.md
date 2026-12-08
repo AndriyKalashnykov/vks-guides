@@ -144,7 +144,7 @@ if ($LASTEXITCODE -ne 0 -or -not $SUP) {
       if (-not "$(Get-Content -Raw "$HARBOR_DIR\supervisor-uid" -ErrorAction SilentlyContinue)".Trim()) {
         Remove-Item -LiteralPath "$HARBOR_DIR\supervisor-uid" -ErrorAction SilentlyContinue
       }
-      "FAILED: cannot write $HARBOR_DIR ($($_.Exception.Message))"
+      "FAILED: cannot write $HARBOR_DIR ($($_.Exception.Message.Trim()))"
     }
     if ($OK) {
       "Harbor on this Supervisor: $(if ($H) { $H -join ' ' } else { 'none' })"
@@ -729,7 +729,7 @@ if (-not (Test-Path $VALUES)) {
       Move-Item -Force -LiteralPath "$VALUES.new" -Destination $VALUES -ErrorAction Stop
       "lines changed: $N"
     } catch {
-      if (Test-Path -LiteralPath $VALUES) { Remove-Item -Force -ErrorAction SilentlyContinue "$VALUES.new"; "FAILED: $VALUES was not replaced ($($_.Exception.Message)); it is as it was" } else { "FAILED: $VALUES was not replaced ($($_.Exception.Message)); the new text is in $VALUES.new" }
+      if (Test-Path -LiteralPath $VALUES) { Remove-Item -Force -ErrorAction SilentlyContinue "$VALUES.new"; "FAILED: $VALUES was not replaced ($($_.Exception.Message.Trim())); it is as it was" } else { "FAILED: $VALUES was not replaced ($($_.Exception.Message.Trim())); the new text is in $VALUES.new" }
     }
   }
 }
@@ -1414,7 +1414,7 @@ if (-not $SUP) { "FAILED: cannot read the Supervisor (see the error above)" } el
       $H = if ((curl.exe -q -s --ssl-no-revoke --cacert "$CA.new" --connect-timeout 20 --max-time 30 -o NUL -D - --suppress-connect-headers "https://$HARBOR_FQDN" | Out-String) -match '(?s).*HTTP/\S+ (\d{3})') { $Matches[1] } else { '000' }
       "Harbor at https://$HARBOR_FQDN with this CA: http=$H"
       if ($H -eq '200') {
-        try { Move-Item -Force -LiteralPath "$CA.new" -Destination $CA -ErrorAction Stop; "kept $CA" } catch { if (Test-Path -LiteralPath $CA) { Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"; "FAILED: $CA was not replaced ($($_.Exception.Message)); it is as it was" } else { "FAILED: $CA was not replaced ($($_.Exception.Message)); the CA is in $CA.new" } }
+        try { Move-Item -Force -LiteralPath "$CA.new" -Destination $CA -ErrorAction Stop; "kept $CA" } catch { if (Test-Path -LiteralPath $CA) { Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"; "FAILED: $CA was not replaced ($($_.Exception.Message.Trim())); it is as it was" } else { "FAILED: $CA was not replaced ($($_.Exception.Message.Trim())); the CA is in $CA.new" } }
       } else { Remove-Item -Force "$CA.new" }
     } catch {
       Remove-Item -Force -ErrorAction SilentlyContinue "$CA.new"
@@ -2245,7 +2245,7 @@ if ($HARBOR_NEW_FQDN -cnotmatch '^[a-z0-9.-]+$' -or $HARBOR_NEW_FQDN -eq 'harbor
       $NEW | Where-Object { $_ -cmatch '^hostname: ' }
       "lines changed: $N"
     } catch {
-      "FAILED: $VALUES was not replaced ($($_.Exception.Message))"
+      "FAILED: $VALUES was not replaced ($($_.Exception.Message.Trim()))"
     }
   } else {
     Remove-Item -Force "$VALUES.new"
@@ -2687,7 +2687,7 @@ if ($ERR) { "NOT WRITTEN: $ERR" } else {
       Move-Item -Force -LiteralPath "$VALUES.new" -Destination $VALUES -ErrorAction Stop
       $OUT | Where-Object { $_ -cmatch '^  (tls\.crt|tls\.key|ca\.crt):' }
     } catch {
-      if (Test-Path -LiteralPath $VALUES) { Remove-Item -Force -ErrorAction SilentlyContinue "$VALUES.new"; "FAILED: $VALUES was not replaced ($($_.Exception.Message)); it is as it was" } else { "FAILED: $VALUES was not replaced ($($_.Exception.Message)); the new text is in $VALUES.new" }
+      if (Test-Path -LiteralPath $VALUES) { Remove-Item -Force -ErrorAction SilentlyContinue "$VALUES.new"; "FAILED: $VALUES was not replaced ($($_.Exception.Message.Trim())); it is as it was" } else { "FAILED: $VALUES was not replaced ($($_.Exception.Message.Trim())); the new text is in $VALUES.new" }
     }
   }
 }
@@ -3108,7 +3108,7 @@ if (-not (Test-Path -LiteralPath $OLD -PathType Container)) { "nothing to move" 
     Move-Item -LiteralPath $OLD -Destination $NEW -ErrorAction Stop
     $MOVED = $true
   } catch {
-    "FAILED: nothing moved ($($_.Exception.Message))"
+    "FAILED: nothing moved ($($_.Exception.Message.Trim()))"
   }
   if ($MOVED) {
     $M = @(Get-ChildItem -Name -LiteralPath $NEW | Where-Object { $_ -clike 'none-before-*' })
@@ -3121,7 +3121,7 @@ if (-not (Test-Path -LiteralPath $OLD -PathType Container)) { "nothing to move" 
         "moved to $NEW, recorded Supervisor $U"
       } catch {
         Remove-Item -LiteralPath "$NEW\supervisor-uid" -ErrorAction SilentlyContinue
-        "moved to $NEW, but FAILED: cannot write $NEW\supervisor-uid ($($_.Exception.Message))"
+        "moved to $NEW, but FAILED: cannot write $NEW\supervisor-uid ($($_.Exception.Message.Trim()))"
       }
     }
   }
@@ -3204,7 +3204,7 @@ if (-not (Test-Path -LiteralPath $HARBOR_DIR -PathType Container)) { "FAILED: $H
       "bound $HARBOR_DIR to the Supervisor $SUP"
     } catch {
       Remove-Item -LiteralPath "$HARBOR_DIR\supervisor-uid" -ErrorAction SilentlyContinue
-      "FAILED: cannot write $HARBOR_DIR ($($_.Exception.Message))"
+      "FAILED: cannot write $HARBOR_DIR ($($_.Exception.Message.Trim()))"
     }
   }
 }
