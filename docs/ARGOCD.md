@@ -2346,7 +2346,7 @@ else
       vks_probe
       if [ "$SERVED" = "$SOURCE" ]; then SAME=$((SAME+1)); else SAME=0; fi
       if [ "$SAME" -ge 2 ]; then MATCH=yes; break; fi
-      case "$OUT" in *CONNECTED*) NC=0 ;; *"timed out"*) NC=3 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
+      case "$OUT" in *CONNECTED*) NC=0 ;; *"timed out"*) if [ "$i" -gt 6 ]; then NC=3; else NC=$((NC+1)); fi ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
       if [ -n "$SERVED" ] && [ "$SERVED" != "$SOURCE" ]; then MISS=$((MISS+1)); OLDS=$((OLDS+1)); OLD="$SERVED"; fi
       if [ "$NC" -ge 3 ] || [ "$MISS" -ge 3 ]; then break; fi
       sleep 10
@@ -2364,7 +2364,7 @@ else
         if [ "$SERVED" = "$SOURCE" ]; then SAME=$((SAME+1)); else SAME=0; fi
         if [ -n "$SERVED" ] && [ "$SERVED" != "$SOURCE" ]; then STALE=yes; OLD="$SERVED"; fi
         if [ "$SAME" -ge 2 ]; then MATCH=yes; break; fi
-        case "$OUT" in *CONNECTED*) NC=0 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
+        case "$OUT" in *CONNECTED*) NC=0 ;; *"timed out"*) NC=3 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
         if [ "$NC" -ge 3 ]; then break; fi
       done
     else
@@ -2812,7 +2812,7 @@ else
         vks_probe
         if [ "$SERVED" = "$SERIAL" ]; then SAME=$((SAME+1)); else SAME=0; fi
         if [ "$SAME" -ge 2 ]; then MATCH=yes; break; fi
-        case "$OUT" in *CONNECTED*) NC=0 ;; *"timed out"*) NC=3 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
+        case "$OUT" in *CONNECTED*) NC=0 ;; *"timed out"*) if [ "$i" -gt 6 ]; then NC=3; else NC=$((NC+1)); fi ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
         if [ -n "$SERVED" ] && [ "$SERVED" != "$SERIAL" ]; then MISS=$((MISS+1)); PREV="$SERVED"; fi
         if [ "$NC" -ge 3 ] || [ "$MISS" -ge 3 ]; then break; fi
         sleep 10
@@ -2830,7 +2830,7 @@ else
           if [ "$SERVED" = "$SERIAL" ]; then SAME=$((SAME+1)); else SAME=0; fi
           if [ -n "$SERVED" ] && [ "$SERVED" != "$SERIAL" ]; then STALE=yes; PREV="$SERVED"; fi
           if [ "$SAME" -ge 2 ]; then MATCH=yes; break; fi
-          case "$OUT" in *CONNECTED*) NC=0 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
+          case "$OUT" in *CONNECTED*) NC=0 ;; *"timed out"*) NC=3 ;; *) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; esac
           if [ "$NC" -ge 3 ]; then break; fi
         done
       else
@@ -3057,8 +3057,8 @@ instance already named argocd-tls-…`. 12.4 then prints `ok:` again.
   loaded the certificate the instance names; once 12.4 prints `ok:`, delete the copy that this block's
   `FAILED` line named before `was not deleted`: `kubectl --kubeconfig <Supervisor kubeconfig> -n
   <namespace> delete secret <that name>`. After another `verify error` line: as in 12.4
-  (`ARGOCD_HOST` or `ROOT_CA_FILE`). After another error line, a connection error (three in a row): your
-  machine cannot reach ArgoCD's address on port 443 (Prerequisites table).
+  (`ARGOCD_HOST` or `ROOT_CA_FILE`). After another error line, a connection error: your machine cannot
+  reach ArgoCD's address on port 443 (Prerequisites table).
 - A run that printed `NOT YET` or `FAILED` named a copy that `was not deleted`, and a later run
   printed `nothing to delete`: that earlier copy is left. Delete it with `kubectl --kubeconfig
   <Supervisor kubeconfig> -n <namespace> delete secret <that name>` once a run has printed `ok:`.
@@ -3160,7 +3160,7 @@ else
         vks_served
         if [ "$SERVED" = own ]; then SAME=$((SAME+1)); else SAME=0; fi
         if [ "$SAME" -ge 2 ]; then break; fi
-        case "$SERVED" in none) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; *) NC=0 ;; esac
+        case "$SERVED" in none) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; *) NC=0 ;; esac; case "$OUT" in *CONNECTED*) ;; *"timed out"*) NC=3 ;; esac
         case "$SERVED" in yours | other) MISS=$((MISS+1)) ;; esac
         if [ "$NC" -ge 3 ] || [ "$MISS" -ge 3 ]; then break; fi
         sleep 10
@@ -3176,7 +3176,7 @@ else
           if [ "$SERVED" = own ]; then SAME=$((SAME+1)); else SAME=0; fi
           case "$SERVED" in yours | other) STALE="$SERVED"; PREV="$ISSUER" ;; esac
           if [ "$SAME" -ge 2 ]; then break; fi
-          case "$SERVED" in none) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; *) NC=0 ;; esac
+          case "$SERVED" in none) if [ "$i" -gt 6 ]; then NC=$((NC+1)); fi ;; *) NC=0 ;; esac; case "$OUT" in *CONNECTED*) ;; *"timed out"*) NC=3 ;; esac
           if [ "$NC" -ge 3 ]; then break; fi
         done
       else
