@@ -6,7 +6,8 @@ Where each guide was run, by group; each group's page lists its guides and the o
 the text asks for; "part" some of that run; — not run; n/a the guide does not apply there (the reason is
 under the table). A guide with no blocks: ✅ every step clicked, "part" some steps clicked, in Chrome on
 that OS. A block counts as run when its current text was pasted into an interactive shell (Windows:
-pasted into PowerShell 5.1, or run as a `.ps1` file there) and its output matched its **Expect:**.
+pasted into PowerShell 5.1, or run as a `.ps1` file there) and its output matched its **Expect:**. A ✅
+whose note under its table names blocks that were not run there counts every other block.
 The WSL column covers the blocks run inside WSL (Ubuntu-24.04, as root); the block that installs WSL
 itself (PREREQS, `wsl --install`) has not met its **Expect:** yet, so PREREQS is part in the Windows column.
 
@@ -95,7 +96,7 @@ Group page: [Operations and observability](OPERATE.md).
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | part | — | part | — | n/a | part |
 | [Run a small ACME CA](ACME-CA.md) | ✅ | — | — | — | — | — |
 | [Run a DNS zone for your ACME CA](ACME-DNS.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | ✅ | ✅ | ✅ | — | — |
+| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Headlamp](HEADLAMP.md) | ✅ | ✅ | ✅ | ✅ | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
@@ -109,6 +110,9 @@ other columns ✅ means the blocks on your own machine and on the root CA owner'
 ACME-HARBOR: its ✅ also counts the blocks of the guides it sends you through, run in that column: in HARBOR.md
 step 6's *Record the VKS cluster machines*, steps 8, 9 (*Save the CA*), 11, 12 (*Write the new name into the file*)
 and, in step 13, *Write the certificate into the file* and *Restart Harbor's web server*; IMAGE.md steps 1 and 2
-(docker); CICD.md steps 2 and 3; ACME-DNS.md's hand-over of the key; USER-IDP-LOGIN.md step 2 (Linux).
+(docker); CICD.md steps 2 and 3; ACME-DNS.md's hand-over of the key; USER-IDP-LOGIN.md step 2. On
+Windows, two of these were not run: IMAGE.md step 2's *Windows* block and USER-IDP-LOGIN.md step 2, which add a
+root to your user's trusted root CAs; Windows asks you to confirm that with **Yes** on the desktop, and these runs
+have no desktop.
 
 Back to [README](../README.md).
