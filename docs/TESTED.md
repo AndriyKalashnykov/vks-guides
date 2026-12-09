@@ -96,7 +96,7 @@ Group page: [Operations and observability](OPERATE.md).
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | part | — | part | — | n/a | part |
 | [Run a small ACME CA](ACME-CA.md) | ✅ | — | — | — | — | — |
 | [Run a DNS zone for your ACME CA](ACME-DNS.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Headlamp](HEADLAMP.md) | ✅ | ✅ | ✅ | ✅ | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
@@ -113,6 +113,7 @@ and, in step 13, *Write the certificate into the file* and *Restart Harbor's web
 (docker); CICD.md steps 2 and 3; ACME-DNS.md's hand-over of the key; USER-IDP-LOGIN.md step 2. On
 Windows, two of these were not run: IMAGE.md step 2's *Windows* block and USER-IDP-LOGIN.md step 2, which add a
 root to your user's trusted root CAs; Windows asks you to confirm that with **Yes** on the desktop, and these runs
-have no desktop.
+have no desktop. In WSL, USER-IDP-LOGIN.md step 2's *WSL* block ran (it copies the root CA to your Windows home
+folder); the Windows line it then sends you to is the one not run on Windows.
 
 Back to [README](../README.md).
