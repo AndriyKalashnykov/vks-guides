@@ -1890,14 +1890,13 @@ use. To replace the root CA: keep the record, the grants and the old root CA in 
 
 ## Not tested
 
-- The way from an empty server to the first certificate by this page alone, on any real server: the blocks ran in a container and in a sandbox, where models
-  stood in for systemd, the clock, DNS and the download.
+- The way from an empty server to the first certificate by this page alone on a server other than an Ubuntu VM.
 - systemd: the unit's user, right, folders and limits, a start at boot, a stop that takes long, a service that keeps failing.
 - A reboot or a power loss, of the server or while a block runs: only killed blocks and a model of a boot.
-- Real media: folders of RAM disks stood in for them.
+- Real media: file systems in image files stood in for them.
 - A paste into a real root terminal after `sudo -i`, also over ssh, and with aliases.
-- The root CA's owner's blocks on macOS and in WSL.
-- The two blocks with `scp` against a real server, and carrying the files on a medium.
+- The root CA's owner's blocks on macOS, and in WSL the four that ask for or use the passphrase.
+- Carrying the files on a medium instead of `scp`.
 - A third copy of the root CA; two real media, and other drives than the blocks can tell from media.
 - A user `step` that attacks the server while a block of root runs, besides the links and swaps that were planted.
 - The passphrase, the copies and the network of the root CA's owner's machine as this page advises.
