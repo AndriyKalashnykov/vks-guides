@@ -54,7 +54,9 @@ VKS cluster, install add-ons, and run a private container registry (Harbor) on t
 container images and run them from the registry; deploy from Git with ArgoCD and build on every push
 (Gitea and Tekton, or GitLab); browse a cluster in a web console (Headlamp), monitor it with
 Prometheus and Grafana, forward its logs to VCF Operations, and see its logs and traces in Grafana
-(Loki, Jaeger).
+(Loki, Jaeger); sign certificates for apps in a vSphere Namespace (not in a VKS cluster) with the CA
+Cluster Issuer service or your own CA; and run your own ACME CA (step-ca) and a DNS zone for it, and
+give ArgoCD and Harbor on the Supervisor certificates from it.
 
 **How each guide works.** It opens with what it does and what you need first: earlier guides,
 tools, and, where it needs them, the rights and the network connections to allow. Steps in the

@@ -268,15 +268,22 @@ blocks; there is nothing to build.
   password line and Renew block as one composed file with `SECRET=sso` (MEASURED 2026-11-15).
   `make walkbox-login WALKBOX_OS=windows` logs in the WINDOWS user; root in WSL needs a typed `WALKBOX_WSL=Ubuntu-24.04`
   (MEASURED 2026-11-30: without it the WSL kubeconfig stayed expired). `make walkbox-run-sh SECRET=test-user` refuses a WSL
-  run (no secret gate on the WSL hop yet), so a WSL run is an administrator run and is recorded as one. A composed
-  BLOCK_FILE carries one `sha8` per fence, each over that fence's own lines without the trailing newline (the runner
-  refuses otherwise, MEASURED 2026-11-30).
+  run (no secret gate on the WSL hop yet), so a WSL run is an administrator run and is recorded as one. A mount or
+  process a harness makes in WSL was gone at the next runner call (INFERRED: WSL stops when nothing runs in it): keep
+  WSL up with a background `wsl.exe -d Ubuntu-24.04 -u root -- sleep <s>` on the Windows walkbox and kill it after
+  (MEASURED 2026-12-08, lab evidence folder `2026-12-08-acme-os/wsl/ca`: run.res lost the mounts, run2.res held them).
+  A composed BLOCK_FILE carries one `sha8` per fence, each over that fence's own lines without the trailing newline
+  (the runner refuses otherwise, MEASURED 2026-11-30).
 - A block that reads a password (`IFS= read -rs`, `Read-Host -AsSecureString`) is run for real with the
   lab's SECRET kinds (nexus-push, gitea-admin, octopus-api-key, sso): put the value with `make
   guide-secret-put KIND=<kind>` (stdin, never argv), then `make walkbox-run-sh|walkbox-run-ps
   BLOCK_FILE=<file> SECRET=<kind>` with a composed file: one `# fence: docs/<GUIDE>.md:<line> sha8
   <hex>` line per fence, then the prompt fence's lines and its work fence's lines (nested-vsphere-lab
-  docs/WALKBOX-RUN-SH.md). One secret per run, so a block that needs two passwords is split. On Windows run it
+  docs/WALKBOX-RUN-SH.md). One secret per run, so a block that needs two passwords is split.
+  `SECRET=sso` and `SECRET=test-user` send the password the kind holds now, whatever `SSO_USER` the block names: set
+  `SSO_USER` to that kind's user, or the block's user gets a failed SSO login that the attempt journal counts against
+  the kind's user (MEASURED 2026-12-08, lab evidence `2026-12-08-acme-os/archlinux/dnsadm-login2.log`; lab B1535, open).
+  On Windows run it
   with `MODE=paste`: the harness types the guide's `Read-Host` line unchanged, so that fence counts
   for TESTED (MEASURED 2026-11-24, SUPERVISOR-LOGIN 190/342); the default `-File` mode rewrites that
   line (it does not count) and refuses any command before it, and `MODE=paste` refuses the token
