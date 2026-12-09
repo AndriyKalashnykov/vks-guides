@@ -2082,7 +2082,7 @@ A backup or a snapshot of this server holds every key in plain: whoever reads it
 - The names a delegation hides, listed before it.
 - A second DNS server for the zone that drops packets, refuses, or holds older records.
 - Clocks more than 5 minutes apart.
-- Step 6 in a VKS cluster with an SSO user, over ssh to a real server, and on Windows PowerShell 5.1, macOS and WSL.
+- Step 6 on macOS, and in WSL besides *Hand the key to a vSphere Namespace (Supervisor)*.
 - That a person's login and the administrator's kubeconfig name the same API address, also after an upgrade.
 - A bind of another distribution than the two of Prerequisites.
 - Restoring this server from a backup.

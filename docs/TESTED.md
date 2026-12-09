@@ -72,7 +72,7 @@ Group page: [GitOps and CI/CD](GITOPS-CICD.md).
 
 | guide | Ubuntu (bash) | AlmaLinux 10 (bash) | Photon OS 5 (bash) | Arch Linux (bash) | Windows Server 2025 (PowerShell 5.1) | WSL 2 Ubuntu on Windows Server 2025 (bash, as root) |
 |---|---|---|---|---|---|---|
-| [ArgoCD](ARGOCD.md) | part | — | — | — | — | — |
+| [ArgoCD](ARGOCD.md) | part | part | part | part | part | part |
 | [Trusted certificates for ArgoCD from your own ACME CA, end to end](ACME-ARGOCD.md) | ✅ | — | — | — | — | — |
 | [Run Nexus](NEXUS.md) | part | part | part | part | part | part |
 | [Run Gitea](GITEA.md) | part | part | part | part | — | — |
@@ -94,18 +94,22 @@ Group page: [Operations and observability](OPERATE.md).
 |---|---|---|---|---|---|---|
 | [Sign certificates with the CA Cluster Issuer service](CA-CLUSTERISSUER.md) | part | part | part | — | n/a | part |
 | [Sign certificates with your own CA](CA-ISSUER-NAMESPACE.md) | part | — | part | — | n/a | part |
-| [Run a small ACME CA](ACME-CA.md) | ✅ | — | — | — | — | — |
-| [Run a DNS zone for your ACME CA](ACME-DNS.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| [Run a small ACME CA](ACME-CA.md) | ✅ | part | part | part | n/a | ✅ |
+| [Run a DNS zone for your ACME CA](ACME-DNS.md) | ✅ | ✅ | ✅ | ✅ | ✅ | part |
 | [Harbor with a certificate from your ACME CA, end to end](ACME-HARBOR.md) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Headlamp](HEADLAMP.md) | ✅ | ✅ | ✅ | ✅ | part | — |
 | [Monitor a VKS cluster](MONITORING.md) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | [Send logs to VCF Operations](LOGGING.md) | — | — | — | — | — | — |
 | [Logs and traces in Grafana](OBSERVABILITY.md) | part | part | part | part | — | — |
 
-n/a: CA-CLUSTERISSUER and CA-ISSUER-NAMESPACE have no PowerShell blocks; on Windows their blocks run in WSL (use the WSL column).
+n/a: CA-CLUSTERISSUER, CA-ISSUER-NAMESPACE and ACME-CA have no PowerShell blocks; on Windows their blocks run in WSL (use the
+WSL column).
 
 ACME-CA and ACME-DNS: the blocks on the CA and DNS server install with apt, and count in the Ubuntu column. In the
 other columns ✅ means the blocks on your own machine and on the root CA owner's machine ran there.
+In the WSL column, four of ACME-CA's blocks on the root CA owner's machine were not run: *Type the passphrase of a
+new root CA*, *Make the root CA*, *Type the root CA's passphrase* and *Sign the intermediate CA*, which need the root
+CA's passphrase typed in that terminal; these runs could not type into WSL.
 
 ACME-HARBOR: its ✅ also counts the blocks of the guides it sends you through, run in that column: in HARBOR.md
 step 6's *Record the VKS cluster machines*, steps 8, 9 (*Save the CA*), 11, 12 (*Write the new name into the file*)
