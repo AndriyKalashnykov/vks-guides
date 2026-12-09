@@ -283,6 +283,9 @@ blocks; there is nothing to build.
   `SECRET=sso` and `SECRET=test-user` send the password the kind holds now, whatever `SSO_USER` the block names: set
   `SSO_USER` to that kind's user, or the block's user gets a failed SSO login that the attempt journal counts against
   the kind's user (MEASURED 2026-12-08, lab evidence `2026-12-08-acme-os/archlinux/dnsadm-login2.log`; lab B1535, open).
+  `SECRET=test-user` sends the password of the user `TEST_USER=` names (a lab test-user file): a block that signs in as
+  `acme-dnsadm` runs with `SECRET=test-user TEST_USER=acme-dnsadm` (5 of 6 such runs on 12-08 did, and signed in; the
+  failed one left `TEST_USER` off; lab B1535 idea review, 2026-12-09).
   On Windows run it
   with `MODE=paste`: the harness types the guide's `Read-Host` line unchanged, so that fence counts
   for TESTED (MEASURED 2026-11-24, SUPERVISOR-LOGIN 190/342); the default `-File` mode rewrites that
